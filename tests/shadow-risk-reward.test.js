@@ -170,7 +170,8 @@ const provisionalReferences = rr.referenceTargets(provisionalDaily, base.histori
     { data: bars.slice(0, 8) }, base.tick);
 assert.equal(provisionalReferences[0].price, 101.1, 'nearest observed provisional level is T1');
 assert.equal(provisionalReferences[0].kind, 'PROVISIONAL_RESISTANCE');
-assert.equal(provisionalReferences[1].price, 102, 'the next observed level is T2');
+assert.equal(provisionalReferences[1].kind, 'PROJECTED_REFERENCE',
+    'a nearer projected T2 takes priority over distant provisional resistance');
 assert.ok(provisionalReferences[1].price > provisionalReferences[0].price);
 assert.equal(rr.calculateTradePlan({ ...trade, target1: provisionalReferences[0] }).planned.targets[0].grossRr,
     null, 'provisional reference must not become a calculated R&R target');
@@ -179,9 +180,19 @@ const oneObserved = rr.assess({ ...base, intradayCandles: { data: flatCandles },
     dailyResistance: { asOf: '2026-10-09', levels: [{ price: 102, date: '2026-10-08' }] } });
 const oneObservedReferences = rr.referenceTargets(oneObserved, base.historicalCandles,
     { data: flatCandles }, base.tick);
-assert.equal(oneObservedReferences[0].price, 102);
+assert.equal(oneObservedReferences[0].kind, 'PROJECTED_REFERENCE');
 assert.equal(oneObservedReferences[1].kind, 'PROJECTED_REFERENCE');
-assert.ok(oneObservedReferences[1].price > 102);
+assert.ok(oneObservedReferences[1].price > oneObservedReferences[0].price);
+const currentRangeStart = Date.parse('2026-12-01T09:00:00+08:00');
+const currentRangeBars = Array.from({ length: 20 }, (_, index) => ({
+    date: new Date(currentRangeStart + index * 300000).toISOString(), high: 223, low: 222.4, close: 222.8
+}));
+const distantDaily = { asOf: new Date(currentRangeStart + 20 * 300000).toISOString(), proposedEntry: 222.8,
+    evidence: [{ price: 239.75, kind: 'PROVISIONAL_RESISTANCE', observedAt: ['2026-11-13'] }] };
+const nearbyReferences = rr.referenceTargets(distantDaily, null, { data: currentRangeBars }, 0.05);
+assert.deepEqual(nearbyReferences.map(level => level.price), [224.6, 226.4],
+    'a distant daily high stays in evidence while reference targets start near Ask');
+assert.ok(nearbyReferences.every(level => level.kind === 'PROJECTED_REFERENCE'));
 const verifiedDaily = rr.assess({ ...base, intradayCandles: { data: bars.slice(0, 8) },
     dailyResistance: { asOf: '2026-10-09', levels: [{ price: 102, date: '2026-10-08', repeatedPivotCount: 2 }] } });
 const verifiedReferences = rr.referenceTargets(verifiedDaily, base.historicalCandles,

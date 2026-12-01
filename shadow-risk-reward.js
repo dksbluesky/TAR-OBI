@@ -70,17 +70,14 @@
         const provisional = (shadow.evidence || []).filter(level => level && typeof level === 'object'
             && number(level.price) > entry && level.kind === 'PROVISIONAL_RESISTANCE')
             .sort((a, b) => a.price - b.price);
-        for (const level of provisional) {
-            if (targets.length >= 2) break;
-            if (level.price > (targets.at(-1)?.price || entry)) targets.push(level);
-        }
         const bars = completedFiveMinuteBars(historical, intraday, shadow.asOf);
         const typicalRange = median(bars.slice(-20).map(bar => bar.high - bar.low)) || size;
         const step = Math.max(4 * size, 3 * typicalRange);
         while (targets.length < 2) {
             const base = targets.at(-1)?.price || entry;
             const price = Math.round(Math.ceil((base + step) / size - 1e-9) * size * 1e8) / 1e8;
-            targets.push({ price, kind: 'PROJECTED_REFERENCE' });
+            const nearby = provisional.find(level => level.price > base && level.price <= price);
+            targets.push(nearby || { price, kind: 'PROJECTED_REFERENCE' });
         }
         return targets;
     }
