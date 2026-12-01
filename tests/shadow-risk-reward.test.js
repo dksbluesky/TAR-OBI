@@ -95,6 +95,10 @@ assert.deepEqual(gap.candleQuality.missingCandles, [bars[4].date]);
 assert.equal(gap.target1?.price, result.target1?.price,
     'a missing candle does not erase credible resistance from other continuous windows');
 assert.equal(gap.grossRr, null, 'incomplete overall coverage still blocks the broad-risk estimate');
+const gapReferences = rr.referenceTargets(gap, base.historicalCandles,
+    { data: bars.filter((_, i) => i !== 4) }, base.tick);
+assert.equal(gapReferences.length, 2);
+assert.equal(gapReferences[0].price, gap.target1.price, 'a gap does not remove a verified reference T1');
 
 const sparsePivotStart = Date.parse('2026-10-13T09:00:00+08:00');
 const sparsePivot = [0, 1, 3, 4, 5, 6, 7].map((slot, index) => ({
@@ -162,4 +166,38 @@ assert.ok(repeatedDaily.evidence.some(level => level.price === 102 && level.kind
 const provisionalDaily = rr.assess({ ...base, intradayCandles: { data: bars.slice(0, 8) }, dailyResistance: { asOf: '2026-10-09', levels: [{ price: 102, date: '2026-10-08', repeatedPivotCount: 1 }] } });
 assert.equal(provisionalDaily.grossRr, null);
 assert.equal(provisionalDaily.resistanceConfidence, 'PROVISIONAL_RESISTANCE');
+const provisionalReferences = rr.referenceTargets(provisionalDaily, base.historicalCandles,
+    { data: bars.slice(0, 8) }, base.tick);
+assert.equal(provisionalReferences[0].price, 101.1, 'nearest observed provisional level is T1');
+assert.equal(provisionalReferences[0].kind, 'PROVISIONAL_RESISTANCE');
+assert.equal(provisionalReferences[1].price, 102, 'the next observed level is T2');
+assert.ok(provisionalReferences[1].price > provisionalReferences[0].price);
+assert.equal(rr.calculateTradePlan({ ...trade, target1: provisionalReferences[0] }).planned.targets[0].grossRr,
+    null, 'provisional reference must not become a calculated R&R target');
+const flatCandles = bars.slice(0, 8).map(bar => ({ ...bar, high: 100.1, low: 99.9, close: 100 }));
+const oneObserved = rr.assess({ ...base, intradayCandles: { data: flatCandles },
+    dailyResistance: { asOf: '2026-10-09', levels: [{ price: 102, date: '2026-10-08' }] } });
+const oneObservedReferences = rr.referenceTargets(oneObserved, base.historicalCandles,
+    { data: flatCandles }, base.tick);
+assert.equal(oneObservedReferences[0].price, 102);
+assert.equal(oneObservedReferences[1].kind, 'PROJECTED_REFERENCE');
+assert.ok(oneObservedReferences[1].price > 102);
+const verifiedDaily = rr.assess({ ...base, intradayCandles: { data: bars.slice(0, 8) },
+    dailyResistance: { asOf: '2026-10-09', levels: [{ price: 102, date: '2026-10-08', repeatedPivotCount: 2 }] } });
+const verifiedReferences = rr.referenceTargets(verifiedDaily, base.historicalCandles,
+    { data: bars.slice(0, 8) }, base.tick);
+assert.equal(verifiedReferences[0].price, 102, 'verified T1 stays first when a lower provisional level exists');
+assert.equal(verifiedReferences[0].kind, 'CREDIBLE_RESISTANCE');
+assert.ok(verifiedReferences[1].price > verifiedReferences[0].price);
+const projectedReferences = rr.referenceTargets(broken, base.historicalCandles,
+    { data: brokenBars }, base.tick);
+assert.equal(projectedReferences.length, 2);
+assert.ok(projectedReferences.every(level => level.kind === 'PROJECTED_REFERENCE' && level.price > broken.proposedEntry));
+assert.ok(projectedReferences[1].price > projectedReferences[0].price);
+assert.ok(rr.referenceTargets({ ...broken, proposedEntry: broken.proposedEntry + 1 },
+    base.historicalCandles, { data: brokenBars }, base.tick)[0].price > projectedReferences[0].price,
+    'projected levels follow a changing Ask');
+assert.equal(rr.referenceTargets({ ...broken, proposedEntry: null },
+    base.historicalCandles, { data: brokenBars }, base.tick).length, 0,
+    'a missing Ask cannot produce a price reference');
 console.log('shadow R&R tests passed');

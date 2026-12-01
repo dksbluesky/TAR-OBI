@@ -6,7 +6,7 @@
     <title>Intraday Entry Assessment | TAR-OBI</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="./shared-market.js"></script>
-    <script src="./shadow-risk-reward.js?v=390fbc8"></script>
+    <script src="./shadow-risk-reward.js?v=reference-targets-20261201"></script>
     <script src="./bridge-loader.js"></script>
     <script src="./cloud-bridge.js"></script>
     <script src="./repo-zone-link.js"></script>
@@ -388,6 +388,10 @@
     }
     function renderShadowRr(shadow, tick, intradayCandles, shadowContext) {
         const value = number => Number.isFinite(number) ? formatPrice(number, tick) : 'Unavailable';
+        const referenceTargets = window.TarObiShadowRr.referenceTargets(shadow, historicalCandles, intradayCandles, tick);
+        const referenceLabel = level => level?.kind === 'PROJECTED_REFERENCE' ? 'Projected reference / 推估參考價'
+            : level?.kind === 'PROVISIONAL_RESISTANCE' ? 'Provisional resistance / 暫定阻力' : 'Verified resistance / 已確認阻力';
+        const displayTarget = level => level ? `${value(level.price)}${level.kind === 'CREDIBLE_RESISTANCE' ? '' : ` · ${referenceLabel(level)}`}` : 'Unavailable';
         const broadContext = shadowContext?.dailyContext;
         const broadInvalidation = Number.isFinite(shadow.etfBroadInvalidation)
             ? value(shadow.etfBroadInvalidation)
@@ -412,12 +416,17 @@
         const askIsLive = !referenceIsPriorDay && session === 'live' && shadow.proposedEntry > 0;
         const rows = [
             [askIsLive ? 'Current Ask 1 / 即時賣一' : shadow.proposedEntry > 0 ? 'Last known Ask 1 — stale / 最後賣一（非即時）' : 'Ask 1 unavailable / 賣一無資料', value(shadow.proposedEntry)],
-            ['T1 / 第一可信阻力', shadow.target1 ? value(shadow.target1.price) : 'Unavailable'],
-            ['T2 / 下一可信阻力', shadow.target2 ? value(shadow.target2.price) : 'Unavailable'],
+            ['T1 / 第一參考目標', displayTarget(referenceTargets[0])],
+            ['T2 / 第二參考目標', displayTarget(referenceTargets[1])],
             ['ETF Broad Invalidation / ETF 廣義失效價', broadInvalidation],
             ['Manual / Trailing Invalidation / 人工或移動停損', value(shadow.manualOrTrailingInvalidation)],
-            [askIsLive ? 'Available Upside / 可用上漲空間' : 'Upside from last known Ask 1 / 前次賣一上漲空間', Number.isFinite(shadow.availableUpsidePct) ? `${shadow.availableUpsidePct.toFixed(2)}%` : 'Unavailable'],
-            ['Resistance Evidence / 阻力證據', shadow.resistanceConfidence],
+            [referenceTargets[0]?.kind === 'CREDIBLE_RESISTANCE'
+                ? (askIsLive ? 'Available Upside / 可用上漲空間' : 'Upside from last known Ask 1 / 前次賣一上漲空間')
+                : 'Reference Upside / 參考上漲空間', referenceTargets[0]
+                ? `${((referenceTargets[0].price - shadow.proposedEntry) / shadow.proposedEntry * 100).toFixed(2)}%${referenceTargets[0].kind === 'CREDIBLE_RESISTANCE' ? '' : ' · estimate'}`
+                : 'Unavailable'],
+            ['Resistance Evidence / 阻力證據', referenceTargets.length
+                ? referenceTargets.map((level, index) => `T${index + 1}: ${level.kind}`).join(' · ') : shadow.resistanceConfidence],
             ['ETF broad-risk status / ETF 廣義風險狀態', 'REFERENCE ONLY — ETF broad invalidation; not used in Planned or Executable R&R.'],
             ['Candles analysed / 已分析五分K', todayCount === null
                 ? 'Unavailable' : `${shadow.completedFiveMinuteBars} (since ${sinceDate || 'unknown'} and ${todayCount} today)`],
@@ -444,7 +453,7 @@
         const plan = window.TarObiShadowRr.calculateTradePlan({
             plannedBuy: buyInput,
             plannedStop: stopInput,
-            ask: shadow.proposedEntry, target1: shadow.target1, target2: shadow.target2,
+            ask: shadow.proposedEntry, target1: referenceTargets[0], target2: referenceTargets[1],
             askValid: askIsLive,
             evidenceValid: shadow.candleQuality?.status === 'OK',
             evidenceReason: 'Resistance evidence unavailable.'
@@ -498,7 +507,7 @@
         renderPlan('executable-rr-details', plan.executable,
             Number.isFinite(plan.askDifference) ? `Ask 1 vs planned buy: ${formatPrice(plan.askDifference, tick)} / ${plan.askDifferencePct.toFixed(2)}%` : null);
         const evidence = shadow.evidence.map((level, index) => {
-            const target = level.price === shadow.target1?.price ? 'T1 ' : level.price === shadow.target2?.price ? 'T2 ' : '';
+            const target = level.price === referenceTargets[0]?.price ? 'T1 ' : level.price === referenceTargets[1]?.price ? 'T2 ' : '';
             const reactions = (level.rejections || []).map(item =>
                 `${item.pivotAt} high ${formatPrice(item.pivotPrice, tick)} → ${item.reactionAt} low ${formatPrice(item.reactionLow, tick)}`).join('; ');
             const structure = reactions || (level.observedAt || []).join(', ') || 'supporting time unavailable';
@@ -506,13 +515,15 @@
         }).join(' · ');
         const quality = shadow.candleQuality || {};
         const coverage = `Duplicates: ${(quality.duplicateTimestamps || []).join(', ') || 'none'}; Missing: ${(quality.missingCandles || []).join(', ') || 'none'}`;
-        const targetSummary = [shadow.target1, shadow.target2].map((level, index) => level
-            ? `T${index + 1} ${formatPrice(level.price, tick)} (${level.rejectionCount} same-session rejections${level.repeatedDailyPivots ? ', repeated daily pivots' : ''})`
+        const projectionNote = referenceTargets.some(level => level.kind === 'PROJECTED_REFERENCE')
+            ? ' · Projected levels step by the greater of four ticks or three times the typical range of the last 20 completed 5m candles; they are not confirmed resistance.' : '';
+        const targetSummary = referenceTargets.map((level, index) => level
+            ? `T${index + 1} ${formatPrice(level.price, tick)} (${referenceLabel(level)})`
             : `T${index + 1} unavailable`).join(' · ');
         document.getElementById('shadow-rr-summary').textContent =
             `${referenceIsPriorDay ? 'PREVIOUS-SESSION REFERENCE — revalidate when new market data arrives · ' : session === 'closed' ? 'CLOSED-SESSION REFERENCE — revalidate next session · ' : ''}${targetSummary} · Candle data: ${quality.status === 'OK' ? 'OK' : quality.status || 'Unavailable'}`;
         document.getElementById('shadow-rr-evidence').textContent =
-            `As of ${shadow.asOf || 'Unavailable'} · Last completed 5m ${shadow.lastCompletedCandle || 'Unavailable'} · ${coverage} · ${evidence || 'No resistance evidence'} · Early entry: ${shadow.earlyEntryReason}`;
+            `As of ${shadow.asOf || 'Unavailable'} · Last completed 5m ${shadow.lastCompletedCandle || 'Unavailable'} · ${coverage} · ${evidence || 'No resistance evidence'}${projectionNote} · Early entry: ${shadow.earlyEntryReason}`;
     }
     function render() {
         const settings = querySettings();

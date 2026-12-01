@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const monitor = require('../bridge-monitor.js');
 const repoZone = require('../repo-zone-link.js');
+const shadowRr = require('../shadow-risk-reward.js');
 
 function bridge(overrides = {}) {
     return {
@@ -160,7 +161,8 @@ const element = id => {
 let savedLink = null;
 const context = { document: {
     getElementById: element,
-    createElement: () => ({ textContent: '', children: [], append(...children) { this.children = children; } })
+    createElement: () => ({ textContent: '', children: [], append(...children) { this.children.push(...children); },
+        appendChild(child) { this.children.push(child); } })
 }, window: { addEventListener() {}, TarObiRepoZone: {
     isLink: repoZone.isLink, load: symbol => savedLink?.ticker === symbol ? savedLink : null
 }, TarObiBridgeMonitor: monitor } };
@@ -188,4 +190,27 @@ assert.match(element('zone-sync-mismatch').textContent, /Bridge 238\.00–243\.0
 assert.match(element('zone-sync-mismatch').textContent, /Final Action 仍依原 Bridge 計算/);
 context.renderFinalAction(assessment, bridge({ ticker: '006208', activeZone: { low: 203, high: 209 } }), 205, 0.05, true, 'live');
 assert.equal(element('zone-sync-mismatch').textContent, '', 'matching zones clear the conflict warning');
+const candleStart = Date.parse('2026-12-01T09:00:00+08:00');
+const candles = Array.from({ length: 8 }, (_, index) => ({
+    date: new Date(candleStart + index * 300000).toISOString(), high: 220.5, low: 220.1, close: 220.3
+}));
+const quoteTime = new Date(candleStart + 8 * 300000).toISOString();
+const shadow = shadowRr.assess({ asOf: quoteTime, proposedEntry: 221, tick: 0.05,
+    intradayCandles: { data: candles }, historicalCandles: { data: [] } });
+context.window.TarObiShadowRr = shadowRr;
+context.MarketData = { getMarketSession: () => 'live' };
+context.querySettings = () => ({ interval: 10 });
+element('planned-buy').value = '216';
+element('planned-stop').value = '213';
+context.renderShadowRr(shadow, 0.05, { data: candles }, null);
+const referenceRows = element('shadow-rr-details').children.map(item =>
+    [item.children[0].textContent, item.children[1].textContent]);
+const referenceT1 = referenceRows.find(([label]) => label.startsWith('T1 /'))?.[1];
+const referenceT2 = referenceRows.find(([label]) => label.startsWith('T2 /'))?.[1];
+assert.match(referenceT1, /^\d+\.\d{2} · Projected reference/);
+assert.match(referenceT2, /^\d+\.\d{2} · Projected reference/);
+assert.ok(Number.parseFloat(referenceT2) > Number.parseFloat(referenceT1) && Number.parseFloat(referenceT1) > 221);
+assert.match(element('shadow-rr-evidence').textContent, /they are not confirmed resistance/);
+assert.match(element('planned-rr-details').children[0].textContent, /R&R unavailable/,
+    'projected display prices do not produce a Planned R&R');
 console.log('final action UI tests passed');

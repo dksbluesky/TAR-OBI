@@ -63,6 +63,28 @@
         return collectCompletedFiveMinuteBars(historical, intraday, asOf).bars;
     }
 
+    function referenceTargets(shadow, historical, intraday, tick) {
+        const entry = number(shadow?.proposedEntry), size = number(tick);
+        if (!(entry > 0) || !(size > 0)) return [];
+        const targets = [shadow.target1, shadow.target2].filter(Boolean);
+        const provisional = (shadow.evidence || []).filter(level => level && typeof level === 'object'
+            && number(level.price) > entry && level.kind === 'PROVISIONAL_RESISTANCE')
+            .sort((a, b) => a.price - b.price);
+        for (const level of provisional) {
+            if (targets.length >= 2) break;
+            if (level.price > (targets.at(-1)?.price || entry)) targets.push(level);
+        }
+        const bars = completedFiveMinuteBars(historical, intraday, shadow.asOf);
+        const typicalRange = median(bars.slice(-20).map(bar => bar.high - bar.low)) || size;
+        const step = Math.max(4 * size, 3 * typicalRange);
+        while (targets.length < 2) {
+            const base = targets.at(-1)?.price || entry;
+            const price = Math.round(Math.ceil((base + step) / size - 1e-9) * size * 1e8) / 1e8;
+            targets.push({ price, kind: 'PROJECTED_REFERENCE' });
+        }
+        return targets;
+    }
+
     function calculateTradePlan({ plannedBuy, plannedStop, ask, target1, target2, askValid = false, evidenceValid = false, evidenceReason = 'Resistance evidence unavailable.' } = {}) {
         const buy = number(plannedBuy), stop = number(plannedStop), executableAsk = number(ask);
         const calculate = (entry, missingReason) => {
@@ -71,8 +93,9 @@
                 : !(stop < entry) ? 'Stop must be below entry.' : !evidenceValid ? evidenceReason : null;
             const targets = [target1, target2].map((target, index) => {
                 const price = number(target?.price);
-                const problem = reason || !(price > 0) || target?.kind !== 'CREDIBLE_RESISTANCE'
-                    ? reason || 'Resistance target unavailable.' : price <= entry ? `T${index + 1} is not above entry.` : null;
+                const problem = reason || !(price > 0) ? reason || 'Resistance target unavailable.'
+                    : target?.kind !== 'CREDIBLE_RESISTANCE' ? 'Reference target is not verified resistance.'
+                        : price <= entry ? `T${index + 1} is not above entry.` : null;
                 const upside = problem ? null : price - entry;
                 return { target: price, upside, upsidePct: upside === null ? null : upside / entry * 100,
                     grossRr: upside === null ? null : upside / risk, reason: problem };
@@ -194,9 +217,11 @@
             : levels.some(level => level.kind === 'PROVISIONAL_RESISTANCE' && level.price > entry) ? 'PROVISIONAL_RESISTANCE'
                 : levels.some(level => level.kind === 'BROKEN_RESISTANCE') ? 'BROKEN_RESISTANCE' : 'UNAVAILABLE';
         const selected = [result.target1, result.target2].filter(Boolean);
-        result.evidence = [...selected, ...levels.filter(level =>
-            !selected.includes(level) && (level.kind === 'BROKEN_RESISTANCE'
-                || level.price >= entry - range * 2))].slice(0, 8);
+        const above = levels.filter(level => !selected.includes(level)
+            && level.kind !== 'BROKEN_RESISTANCE' && level.price > entry);
+        result.evidence = [...selected, ...above, ...levels.filter(level =>
+            !selected.includes(level) && !above.includes(level)
+            && (level.kind === 'BROKEN_RESISTANCE' || level.price >= entry - range * 2))].slice(0, 8);
         if (!result.target1) {
             result.rrAssessment = result.candleQuality.status !== 'OK'
                 ? 'R&R UNAVAILABLE — candle coverage issue'
@@ -223,5 +248,5 @@
         return result;
     }
 
-    return Object.freeze({ assess, completedFiveMinuteBars, calculateTradePlan });
+    return Object.freeze({ assess, completedFiveMinuteBars, referenceTargets, calculateTradePlan });
 });
