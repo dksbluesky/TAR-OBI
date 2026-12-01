@@ -105,6 +105,7 @@ function page(file, search = '', hash = '') {
     context.window = context;
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(path.join(root, 'shared-market.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(path.join(root, 'candle-inspector.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(path.join(root, 'repo-zone-link.js'), 'utf8'), context);
     const html = fs.readFileSync(path.join(root, file), 'utf8');
     const scripts = [...html.matchAll(/<script>\s*([\s\S]*?)<\/script>/g)].map(match => match[1]);

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TAR-OBI 盤中儀表板</title>
   <script src="./shared-market.js?v=hl-signals-20261118"></script>
+  <script src="./candle-inspector.js?v=20261201"></script>
   <script src="./bridge-loader.js"></script>
   <script src="./cloud-bridge.js"></script>
   <script src="./repo-zone-link.js"></script>
@@ -38,7 +39,7 @@
     .stale-badge{display:inline-block;margin-left:5px;padding:2px 6px;border-radius:5px;background:#fff1f2;color:#b42318;font-size:11px}.stale-badge[hidden]{display:none}
     .bounds{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:#64748b;margin-top:10px}.card p{font-size:13px;color:#334155;border-top:1px solid #e5ebf2;padding-top:10px;margin:11px 0 0;min-height:55px}
     .chart-card{margin-top:16px}.chart-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.chart-head h2{font-size:17px;margin:0}.tf{display:flex;gap:5px;flex-wrap:wrap}.tf button{background:#eef3fa;color:#334155;padding:7px 10px;min-height:36px}.tf button[aria-pressed=true]{background:#2563eb;color:#fff}
-    .chart-grid{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:16px;margin-top:12px}.plot{min-width:0}svg{width:100%;height:320px;display:block}.chart-note{font-size:12px;color:#64748b;margin-top:4px}
+    .chart-grid{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:16px;margin-top:12px}.plot{min-width:0}svg{width:100%;height:320px;display:block}.chart-note{font-size:12px;color:#64748b;margin-top:4px}.candle-readout{display:block;margin-top:8px;padding:9px 11px;border-radius:8px;background:#eff6ff;color:#1e3a5f;font-size:13px;line-height:1.5;min-height:38px}
     .reading{border-left:1px solid #dce5ef;padding-left:15px}.reading small{color:#64748b}.reading strong{display:block;font-size:17px;margin:3px 0 5px}.reading p{font-size:13px;color:#475569;margin:0 0 15px}.reading .pattern{border-top:1px solid #dce5ef;padding-top:12px}
     .foot{font-size:12px;color:#64748b;margin-top:14px}
     @media(max-width:760px){.app{padding:12px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cards,.chart-grid,.opening-grid{grid-template-columns:1fr}.reading{border-left:0;border-top:1px solid #dce5ef;padding:12px 0 0}.topline{align-items:start;flex-direction:column;gap:4px}.time{text-align:left}}
@@ -94,7 +95,7 @@
     </div>
   </section>
   <section class="card chart-card"><div class="chart-head"><h2>今日 K 線與趨勢</h2><div class="tf" role="group" aria-label="K 線週期"><button type="button" data-tf="5" aria-pressed="true">5 分</button><button type="button" data-tf="15" aria-pressed="false">15 分</button><button type="button" data-tf="30" aria-pressed="false">30 分</button><button type="button" data-tf="60" aria-pressed="false">60 分</button><button type="button" data-tf="120" aria-pressed="false">120 分</button></div></div>
-    <div class="chart-grid"><div class="plot"><svg id="chart" role="img" aria-label="今日 K 線圖"></svg><div class="chart-note" id="chart-note">僅顯示今日；EMA20 與 H1/H2/L1/L2 可使用前日已完成 K 預熱。</div></div>
+    <div class="chart-grid"><div class="plot"><output id="chart-candle-readout" class="candle-readout" aria-live="off">等待今日 K 線資料。</output><svg id="chart" role="img" tabindex="0" aria-label="今日 K 線圖；移動游標、點按 K 棒或用左右方向鍵查看各根價格"></svg><div class="chart-note" id="chart-note">僅顯示今日；EMA20 與 H1/H2/L1/L2 可使用前日已完成 K 預熱。</div></div>
       <aside class="reading"><div><small>所選週期趨勢</small><strong id="trend">等待 K 線</strong><p id="trend-evidence">僅以已完成 K 棒判讀；形成中的 K 棒只在圖上標示。</p></div><div class="pattern"><small>Price Action/價格行為</small><strong id="pattern-title">等待資料</strong><p id="pattern-evidence">只顯示可核對的價格與量能線索。</p><p id="pattern-pending">—</p></div></aside></div>
   </section>
   <div class="cards">
@@ -287,7 +288,7 @@
   function drawChart(bars, emaValues, signals, vwap, openPrice, orHigh, orLow, period, currentPrice) {
     const svg = $('chart');
     const w = Math.max(300, Math.round(svg.clientWidth) || 660), h = 320, left = 44, right = w - 72, top = 20, bottom = 238;
-    if (!bars.length) { svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h); svg.innerHTML = '<text x="20" y="145" fill="#64748b">此週期尚無今日 K 棒</text>'; return; }
+    if (!bars.length) { svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h); svg.innerHTML = '<text x="20" y="145" fill="#64748b">此週期尚無今日 K 棒</text>'; window.TarObiCandleInspector.bind(svg, $('chart-candle-readout'), [], { empty: '此週期尚無今日 K 棒。' }); return; }
     const levels = [vwap, openPrice, orHigh, orLow, currentPrice].filter(Number.isFinite);
     const low = Math.min(...bars.map(b => b.low), ...levels);
     const high = Math.max(...bars.map(b => b.high), ...levels);
@@ -309,7 +310,14 @@
     if (averagePoints.length > 1) html += '<polyline fill="none" stroke="#7c3aed" stroke-width="1.8" points="' + averagePoints.join(' ') + '"/>';
     signals.forEach(signal => { const i = bars.findIndex(b => b.start === signal.start); if (i >= 0) html += '<text x="' + Math.max(left, x(i) - 11) + '" y="' + Math.max(13, y(bars[i].high) - 8) + '" font-size="11" font-weight="700" fill="' + (signal.label[0] === 'H' ? '#0b70be' : '#b35a19') + '">' + signal.label + '</text>'; });
     html += '<text x="' + left + '" y="314" font-size="11" fill="#64748b">09:00</text><text x="' + (right - 48) + '" y="314" font-size="11" fill="#64748b">' + timeLabel(bars.at(-1).start) + '</text>';
+    html += window.TarObiCandleInspector.targets(bars.length, left, step, top, 296);
     svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h); svg.innerHTML = html;
+    window.TarObiCandleInspector.bind(svg, $('chart-candle-readout'), bars, {
+      seriesKey: bars[0].date + ':' + period,
+      describe: bar => timeLabel(bar.start) + ' · ' + period + ' 分 ' + (bar.complete ? '已完成 K' : '形成中 K')
+        + '｜開 ' + format(bar.open) + '　高 ' + format(bar.high) + '　低 ' + format(bar.low)
+        + '　收 ' + format(bar.close) + '｜量 ' + Math.round(bar.volume).toLocaleString('zh-TW') + ' 張'
+    });
   }
   function renderChart() {
     if (!snapshot) return;

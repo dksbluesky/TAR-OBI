@@ -6,6 +6,7 @@
     <title>Intraday Market Structure | TAR-OBI</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="./shared-market.js?v=hl-signals-20261118"></script>
+    <script src="./candle-inspector.js?v=20261201"></script>
     <meta name="theme-color" content="#4338ca">
     <style>body{font-family:Inter,sans-serif}</style>
 </head>
@@ -66,7 +67,8 @@
                 <h2 class="text-xs font-black tracking-wider text-indigo-700">今日 5 分 K · 價格與成交量</h2>
                 <span id="chart-as-of" class="text-xs text-slate-500">等待已完成 K</span>
             </div>
-            <div class="mt-3 overflow-x-auto"><svg id="structure-chart" role="img" aria-label="今日已完成五分 K、成交量、EMA20、H1 H2 L1 L2、開盤價、逐根均價與開盤區間" class="h-72 w-full min-w-[560px]" viewBox="0 0 760 288"></svg></div>
+            <output id="structure-candle-readout" class="mt-2 block rounded-lg bg-indigo-50 px-3 py-2 text-xs leading-relaxed text-indigo-900" aria-live="off">等待今日已完成 5 分 K。</output>
+            <div class="mt-2 overflow-x-auto"><svg id="structure-chart" role="img" tabindex="0" aria-label="今日已完成五分 K、成交量與指標；移動游標、點按 K 棒或用左右方向鍵查看各根價格" class="h-72 w-full min-w-[560px]" viewBox="0 0 760 288"></svg></div>
             <p id="chart-evidence" class="mt-2 text-xs leading-relaxed text-slate-600">圖上只標示可由已完成 K 核對的價位、量能與 H/L 訊號。</p>
         </section>
 
@@ -463,6 +465,7 @@
         const svg = $('structure-chart');
         if (!bars.length) {
             svg.innerHTML = '<text x="24" y="140" fill="#64748b" font-size="15">等待今日已完成 5 分 K</text>';
+            window.TarObiCandleInspector.bind(svg, $('structure-candle-readout'), [], { empty: '等待今日已完成 5 分 K。' });
             $('chart-as-of').textContent = '尚無已完成 K';
             $('chart-evidence').textContent = '第一根 K 完成後，顯示開盤價、逐根均價、暫定區間與成交量。';
             return;
@@ -528,7 +531,14 @@
             ? `<text x="${left}" y="282" fill="#64748b" font-size="11">${firstTime}–${lastTime}</text>`
             : `<text x="${left}" y="282" fill="#64748b" font-size="11">${firstTime}</text>`
                 + `<text x="${Math.max(left + 55, x(bars.length - 1) - 18)}" y="282" fill="#64748b" font-size="11">${lastTime}</text>`;
+        markup += window.TarObiCandleInspector.targets(bars.length, left, width, top, volumeBottom);
         svg.innerHTML = markup;
+        window.TarObiCandleInspector.bind(svg, $('structure-candle-readout'), bars, {
+            seriesKey: `${symbol}:${marketDate}:5`,
+            describe: bar => `${timeLabel(new Date(bar.start))}–${timeLabel(new Date(bar.start + 300000))} 已完成 K`
+                + `｜開 ${price(bar.open)}　高 ${price(bar.high)}　低 ${price(bar.low)}　收 ${price(bar.close)}`
+                + `｜量 ${Math.round(bar.volume).toLocaleString('zh-TW')} 張`
+        });
         const expectedSlots = Math.round((last.start - bars[0].start) / 300000) + 1;
         const missingSlots = expectedSlots - bars.length;
         $('chart-as-of').textContent = `完成 K 截至 ${lastTime} · 已收到 ${bars.length} 根`
