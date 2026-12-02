@@ -109,9 +109,10 @@ function page(file, search = '', hash = '') {
     vm.runInContext(fs.readFileSync(path.join(root, 'repo-zone-link.js'), 'utf8'), context);
     const html = fs.readFileSync(path.join(root, file), 'utf8');
     const scripts = [...html.matchAll(/<script>\s*([\s\S]*?)<\/script>/g)].map(match => match[1]);
-    vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, 'window.dashboardTest = { aggregate }; })();'), context);
+    vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, 'window.dashboardTest = { aggregate, renderOpening }; })();'), context);
     return { html, context, element, intervals, windowEvents, documentEvents,
-        get reloads() { return reloads; }, aggregate: context.dashboardTest?.aggregate };
+        get reloads() { return reloads; }, aggregate: context.dashboardTest?.aggregate,
+        renderOpening: context.dashboardTest?.renderOpening };
 }
 function emit(target, type) {
     assert.ok(target.listeners[type], `missing ${type} listener`);
@@ -139,6 +140,11 @@ async function until(predicate) {
         assert.equal(groups.filter(group => group.complete && !group.sessionShort).length, complete,
             `${period}-minute trend uses only completed candles`);
     }
+    dashboard.renderOpening({ date: day, openPrice: 101 }, bars.slice(0, 6).map((item, index) =>
+        ({ ...item, close: index === 5 ? 99.5 : 100 })), 'live');
+    assert.equal(dashboard.element('opening-open').textContent, '100.00');
+    assert.equal(dashboard.element('opening-rule-2-state').textContent, '跌破警示');
+    assert.match(dashboard.element('opening-next').textContent, /最新完成 K 收於開盤價下方/);
     assert.equal(dashboard.element('symbol').value, '006208');
     assert.match(dashboard.html, /id="settings-api-key"/);
     assert.match(dashboard.html, /id="zone-sync"[^>]*>[^<]*同步 Active Zone<\/button><button id="settings-toggle"/);

@@ -335,7 +335,7 @@ const sample = (time, close, low, high, volume, average) => ({
     start: at(time), close, low, high, volume, average
 });
 const risingFirst = sample('09:00', 100.5, 100, 100.8, 500, 100.2);
-assert.equal(title([{ ...bar('09:00', 100.5, 100, 100.8, 500), average: 100.2 }], '09:05', 100.5),
+assert.equal(title([{ ...bar('09:00', 100.5, 100, 100.8, 500), open: 100, average: 100.2 }], '09:05', 100.5),
     '開盤觀察 · 首根偏強，等待回落測試');
 assert.match(element('intraday-evidence').textContent, /最新完成 K 收 100\.50.*暫定高低/);
 assert.match(element('structure-chart').innerHTML, /rect/);
@@ -347,13 +347,76 @@ assert.equal(openingRule([risingFirst, sample('09:05', 100.2, 100, 100.5, 450, 1
 assert.equal(openingRule([risingFirst, sample('09:05', 99.9, 99.7, 100.3, 450, 100),
     sample('09:10', 100.4, 100.1, 100.5, 500, 100.1)], 100).states[0], '曾失守，已站回',
     'a later recovery must not erase a broken opening-price hold');
+const heldThroughClose = [risingFirst, sample('09:05', 100.3, 100, 100.6, 450, 100.2),
+    sample('09:10', 100.2, 100, 100.5, 440, 100.1),
+    sample('09:15', 100.3, 100, 100.5, 430, 100.2),
+    sample('09:20', 100.4, 100, 100.6, 420, 100.3),
+    sample('09:25', 100.2, 100, 100.5, 410, 100.1)];
+assert.equal(openingRule(heldThroughClose, 100).states[0], '守住，觀察再攻');
+assert.equal(openingRule([...heldThroughClose.slice(0, 5),
+    sample('09:25', 99.8, 99.7, 100.5, 410, 99.9)], 100).states[0], '開盤價已失守',
+    'the final 09:25 close below the first open cannot satisfy the hold rule');
 assert.equal(openingRule([risingFirst, sample('09:05', 99.8, 99.6, 100.3, 600, 100)], 100).states[1],
     '跌破警示');
+const finalCandleLoss = [
+    sample('09:00', 100, 99.9, 100.5, 500, 100),
+    sample('09:05', 100.2, 100, 100.3, 450, 100.1),
+    sample('09:10', 100.1, 100, 100.2, 440, 100.1),
+    sample('09:15', 100.05, 100, 100.2, 430, 100.05),
+    sample('09:20', 100, 99.9, 100.1, 420, 100),
+    sample('09:25', 99.5, 99.3, 100, 600, 99.7)
+];
+assert.equal(openingRule(finalCandleLoss.slice(0, 5), 100).states[1], '未出現',
+    'the 09:25–09:30 candle cannot affect an earlier replay');
+assert.equal(openingRule(finalCandleLoss, 100).states[1], '跌破警示',
+    'an earlier high above open and the completed 09:25 close below open establish the sequence');
+assert.match(openingRule(finalCandleLoss, 100).messages[1], /高 100\.50.*收 99\.50 跌破/);
+assert.equal(openingRule(finalCandleLoss.map(item => ({ ...item, high: 100 })), 100).states[1], '不適用',
+    'a later close below open alone does not establish an earlier rise');
+const finalCandleBars = finalCandleLoss.map(item => ({
+    date: new Date(item.start).toISOString(), open: item.close, high: item.high,
+    low: item.low, close: item.close, volume: item.volume, average: item.average
+}));
+title(finalCandleBars, '09:29', 100);
+assert.equal(element('pa-reversal-state').textContent, '未出現');
+title(finalCandleBars, '09:30', 99.5);
+assert.equal(element('pa-reversal-state').textContent, '跌破警示');
+render({ ...quote('09:30', 99.5), openPrice: 101 }, { data: finalCandleBars },
+    new Date(at('09:30')), '006208', at('09:30'));
+assert.equal(element('today-open').textContent, '100.00',
+    'the opening cards display the first candle open even if the quote disagrees');
+assert.equal(element('pa-reversal-state').textContent, '跌破警示',
+    'the opening cards compare the 09:25 close with the first candle open');
 assert.equal(openingRule([sample('09:00', 99.5, 99.2, 100, 500, 99.8),
     sample('09:05', 99.8, 99.5, 100.2, 550, 99.9)], 100).states[2], '反彈受阻');
-assert.equal(openingRule([sample('09:00', 100.1, 100, 100.2, 500, 100),
-    sample('09:05', 100.2, 100, 100.3, 550, 100.1),
-    sample('09:10', 100.3, 100.1, 100.4, 600, 100.2)], 100).states[3], '溫和價量上行');
+assert.equal(openingRule([sample('09:00', 99.5, 99.2, 100, 500, 99.8),
+    sample('09:05', 99.8, 99.5, 100.2, 550, 99.9),
+    sample('09:10', 100.2, 99.9, 100.3, 550, 100)], 100).states[2], '曾受阻，已站回',
+    'the latest completed candle above open cannot remain a failed-reclaim alert');
+const failedReclaimThroughClose = [sample('09:00', 99.5, 99.2, 100, 500, 99.8),
+    sample('09:05', 99.8, 99.5, 100.2, 550, 99.9),
+    sample('09:10', 99.7, 99.5, 100, 500, 99.8),
+    sample('09:15', 99.6, 99.4, 100, 480, 99.7),
+    sample('09:20', 99.7, 99.5, 100, 470, 99.8),
+    sample('09:25', 99.6, 99.4, 100, 460, 99.7)];
+assert.equal(openingRule(failedReclaimThroughClose, 100).states[2], '反彈受阻');
+assert.equal(openingRule([...failedReclaimThroughClose.slice(0, 5),
+    sample('09:25', 100.2, 99.9, 100.3, 460, 100.1)], 100).states[2], '曾受阻，已站回');
+assert.equal(openingRule([sample('09:00', 100, 99.9, 100.1, 450, 99.9),
+    sample('09:05', 100, 99.9, 100.1, 450, 99.9),
+    sample('09:10', 100, 99.9, 100.1, 450, 99.9),
+    sample('09:15', 100.1, 100, 100.2, 500, 100),
+    sample('09:20', 100.2, 100, 100.3, 550, 100.1),
+    sample('09:25', 100.3, 100.1, 100.4, 600, 100.2)], 100).states[3], '溫和價量上行');
+assert.equal(openingRule([
+    { ...sample('09:00', 99.1, 99, 100, 450, 99), open: 100 },
+    sample('09:05', 99.1, 99, 99.3, 450, 99),
+    sample('09:10', 99.1, 99, 99.3, 450, 99),
+    sample('09:15', 99.2, 99.1, 99.3, 500, 99.1),
+    sample('09:20', 99.4, 99.2, 99.5, 550, 99.3),
+    sample('09:25', 99.6, 99.4, 99.7, 600, 99.5)
+], 99).states[3], '未符合',
+    'gradual volume and average evidence cannot override a final close below the first open');
 assert.equal(openingRule([risingFirst], 100).states[1], '未出現',
     'later opening candles cannot affect an earlier replay');
 const reference = context.MarketData.analyzeReferencePattern;

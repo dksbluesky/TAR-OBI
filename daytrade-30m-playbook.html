@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Intraday Market Structure | TAR-OBI</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="./shared-market.js?v=hl-signals-20261118"></script>
+    <script src="./shared-market.js?v=opening-rules-20261202"></script>
     <script src="./candle-inspector.js?v=20261201"></script>
     <meta name="theme-color" content="#4338ca">
     <style>body{font-family:Inter,sans-serif}</style>
@@ -573,18 +573,19 @@
         const rangeLow = completeOpening ? Math.min(...opening.map(bar => bar.low)) : null;
         const prevClose = positiveNumber(quote?.previousClose);
         const openPrice = positiveNumber(quote?.openPrice) ?? positiveNumber(first?.open);
+        const openingReference = positiveNumber(first?.open) ?? openPrice;
         const openingPrefix = [];
         for (const slot of expectedSlots) {
             const bar = openingCandidates.find(item => item.start === slot);
             if (!bar) break;
             openingPrefix.push(bar);
         }
-        const openingRead = window.MarketData.analyzeOpeningRules(openingPrefix, openPrice);
+        const openingRead = window.MarketData.analyzeOpeningRules(openingPrefix, openingReference);
         const postFirst = first ? bars.filter(bar => bar.start > first.start) : [];
         const nowMinutes = Number(today.hour) * 60 + Number(today.minute);
         const sessionAfterOpening = nowMinutes >= 570;
         $('prev-close').textContent = price(prevClose);
-        $('today-open').textContent = price(openPrice);
+        $('today-open').textContent = price(openingReference);
         $('first-range').textContent = first ? `${price(first.high)} / ${price(first.low)}` : '等待首根完成K棒';
         $('opening-range').textContent = rangeHigh !== null ? `${price(rangeHigh)} / ${price(rangeLow)}` : `已完成 ${opening.length} / 6 根`;
         $('source-status').textContent = `${symbol} · Fugle · 已完成 ${bars.length} 根今日K棒`;

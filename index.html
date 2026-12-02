@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TAR-OBI 盤中儀表板</title>
-  <script src="./shared-market.js?v=hl-signals-20261118"></script>
+  <script src="./shared-market.js?v=opening-rules-20261202"></script>
   <script src="./candle-inspector.js?v=20261201"></script>
   <script src="./bridge-loader.js"></script>
   <script src="./cloud-bridge.js"></script>
@@ -212,7 +212,7 @@
     if (Number.isFinite(latest.average)) prices.push(comparison('當根累計均價', latest.average));
     prices.push(comparison('開盤價', openPrice));
     if (Number.isFinite(rules.low)) prices.push('暫定低點 ' + format(rules.low));
-    const state = rules.states[1] === '跌破警示' ? '第二條已出現：相鄰完成 K 由開盤價上方收至下方。'
+    const state = rules.states[1] === '跌破警示' ? '第二條已出現：先前完成 K 高於開盤價，最新完成 K 收於開盤價下方。'
       : rules.states[2] === '反彈受阻' ? '第三條已出現：反彈曾觸及開盤價並收於其下。'
         : rules.states[1] === '曾跌破，已站回' ? '第二條曾出現，之後已站回開盤價。'
           : rules.states[2] === '曾受阻，已站回' ? '第三條曾出現，之後已站回開盤價。'
@@ -242,7 +242,9 @@
     const count = select.value === 'current' ? prefix.length : Number(select.value);
     const observed = prefix.slice(0, count);
     const quoteOpen = Number(quote.openPrice);
-    const openPrice = Number.isFinite(quoteOpen) && quoteOpen > 0 ? quoteOpen : observed[0]?.open;
+    const firstOpen = Number(observed[0]?.open);
+    const openPrice = Number.isFinite(firstOpen) && firstOpen > 0 ? firstOpen
+      : Number.isFinite(quoteOpen) && quoteOpen > 0 ? quoteOpen : undefined;
     const rules = MarketData.analyzeOpeningRules(observed, openPrice);
     const high = rules.high, low = rules.low;
     $('opening-section').hidden = false;

@@ -1724,6 +1724,8 @@
     // OR30 breakout decisions remain in analyzePriceAction and begin after 09:30.
     function analyzeOpeningRules(bars, openPrice) {
         const opening = Array.isArray(bars) ? bars.slice(0, 6) : [];
+        const firstOpen = Number(opening[0]?.open);
+        if (Number.isFinite(firstOpen) && firstOpen > 0) openPrice = firstOpen;
         const count = opening.length;
         const states = ['待資料', '待資料', '待資料', '待資料'];
         const messages = ['等待首根完成 K。', '等待首根完成 K。', '等待首根完成 K。', '等待三根完成 K 與逐根均價。'];
@@ -1739,11 +1741,12 @@
         const afterFirst = opening.slice(1);
         const pulledBack = afterFirst.some((bar, index) => bar.close < opening[index].close);
         const pullbackLow = afterFirst.length ? Math.min(...afterFirst.map(bar => bar.low)) : null;
-        const heldOpen = beganUp && pulledBack && afterFirst.every(bar => bar.low >= openPrice);
+        const heldOpen = beganUp && pulledBack && latest.close >= openPrice
+            && afterFirst.every(bar => bar.low >= openPrice);
         const lostOpen = beganUp && afterFirst.some(bar => bar.low < openPrice);
-        const lossBar = beganUp ? afterFirst.find((bar, index) =>
-            opening[index].close >= openPrice && bar.close < openPrice
-            && bar.start - opening[index].start === 300000) : null;
+        const firstRiseIndex = opening.findIndex(bar => bar.high > openPrice);
+        const lossBar = firstRiseIndex >= 0
+            ? opening.slice(firstRiseIndex + 1).find(bar => bar.close < openPrice) : null;
         const failedReclaimBar = beganDown ? afterFirst.find(bar =>
             bar.high >= openPrice && bar.close < openPrice) : null;
         const lastThree = opening.slice(-3);
@@ -1753,23 +1756,28 @@
             && lastThree[0].close < lastThree[1].close && lastThree[1].close < lastThree[2].close
             && (lastThree[2].close - lastThree[0].close) / lastThree[0].close <= 0.015
             && lastThree[2].volume >= lastThree[0].volume
-            && Number.isFinite(volumeRatio) && volumeRatio >= 1 && volumeRatio < 2;
+            && Number.isFinite(volumeRatio) && volumeRatio >= 1 && volumeRatio < 2
+            && latest.close > openPrice;
         const fmt = value => Number(value).toFixed(2);
         states[0] = heldOpen ? '守住，觀察再攻' : lostOpen ? latest.close >= openPrice ? '曾失守，已站回'
             : '開盤價已失守' : beganUp ? '等待回落' : '不適用';
         messages[0] = heldOpen ? `回落低點 ${fmt(pullbackLow)} 未破開盤 ${fmt(openPrice)}；觀察下一次上攻。`
             : lostOpen ? `回落曾低於開盤 ${fmt(openPrice)}；最新收 ${fmt(latest.close)}，不能判作全程守住。`
                 : beganUp ? `首根收 ${fmt(first.close)} 高於開盤；尚待回落測試。` : '首根未先漲，不能套用此情境。';
-        states[1] = lossBar && latest.close < openPrice ? '跌破警示' : lossBar ? '曾跌破，已站回' : beganUp ? '未出現' : '不適用';
-        messages[1] = lossBar ? `相鄰完成 K 由開盤價上方收至 ${fmt(lossBar.close)}；最新收 ${fmt(latest.close)}。`
-            : beganUp ? `尚無相鄰完成 K 跌破開盤 ${fmt(openPrice)}。` : '首根未先漲，不能套用此情境。';
+        states[1] = lossBar && latest.close < openPrice ? '跌破警示' : lossBar ? '曾跌破，已站回'
+            : firstRiseIndex >= 0 ? '未出現' : '不適用';
+        messages[1] = lossBar
+            ? `先前完成 K 高 ${fmt(opening[firstRiseIndex].high)} 高於開盤 ${fmt(openPrice)}；後續完成 K 收 ${fmt(lossBar.close)} 跌破；最新收 ${fmt(latest.close)}。`
+            : firstRiseIndex >= 0 ? `已見完成 K 高點高於開盤 ${fmt(openPrice)}；尚無後續完成 K 收低於開盤。`
+                : `尚無完成 K 高點高於開盤 ${fmt(openPrice)}。`;
         states[2] = failedReclaimBar && latest.close < openPrice ? '反彈受阻' : failedReclaimBar ? '曾受阻，已站回'
             : beganDown ? '等待反彈' : '不適用';
         messages[2] = failedReclaimBar ? `反彈曾觸及開盤 ${fmt(openPrice)} 卻收於下方；最新收 ${fmt(latest.close)}。`
             : beganDown ? `首根收 ${fmt(first.close)} 低於開盤；尚待反彈測試。` : '首根未先跌，不能套用此情境。';
         states[3] = gentleRise ? '溫和價量上行' : lastThree.length < 3 || lastThree.some(bar => !Number.isFinite(bar.average)) ? '資料不足' : '未符合';
-        messages[3] = gentleRise ? `近三根收盤緩升，均高於各自當根均價；最新量為前根 ${volumeRatio.toFixed(2)} 倍。`
-            : states[3] === '資料不足' ? '等待三根完成 K 與各根當時的均價。' : '緩升、逐根均價上方與溫和放量尚未同時成立。';
+        messages[3] = gentleRise ? `最新收 ${fmt(latest.close)} 高於開盤 ${fmt(openPrice)}；近三根收盤緩升，均高於各自當根均價；最新量為前根 ${volumeRatio.toFixed(2)} 倍。`
+            : states[3] === '資料不足' ? '等待三根完成 K 與各根當時的均價。'
+                : `最新收 ${fmt(latest.close)} 須高於開盤 ${fmt(openPrice)}，且緩升、逐根均價上方與溫和放量須同時成立。`;
         const summary = states[1] === '跌破警示' ? '先漲後失守開盤價，偏多假設受損'
             : states[2] === '反彈受阻' ? '先跌後反彈受阻，短線偏弱'
                 : gentleRise ? '緩升且價量配合，等待延續確認'
