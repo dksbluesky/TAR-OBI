@@ -216,6 +216,7 @@
       : rules.states[2] === '反彈受阻' ? '第三條已出現：反彈曾觸及開盤價並收於其下。'
         : rules.states[1] === '曾跌破，已站回' ? '第二條曾出現，之後已站回開盤價。'
           : rules.states[2] === '曾受阻，已站回' ? '第三條曾出現，之後已站回開盤價。'
+            : rules.states[2] === '反彈已站回，未出現' ? '第三條未出現：反彈完成 K 已收在開盤價上方。'
             : rules.states[0] === '守住，觀察再攻' ? '第一條的回落守價條件已出現。'
               : rules.states[3] === '溫和價量上行' ? '第四條的緩升、均價與量能條件已出現。'
                 : rules.states[2] === '等待反彈' ? '第三條未觸發：首根後尚無反彈 K 觸及開盤價並收於其下。'
@@ -390,9 +391,24 @@
     const displayedLow = readyOpening ? orLow : openingView.low, displayedHigh = readyOpening ? orHigh : openingView.high;
     $('or-low').textContent = (readyOpening ? 'OR30 低 ' : '暫定低 ') + format(displayedLow); $('or-high').textContent = (readyOpening ? 'OR30 高 ' : '暫定高 ') + format(displayedHigh);
     $('structure-detail').textContent = readyOpening ? 'OR30 ' + format(orLow) + '–' + format(orHigh) : '暫定區間 ' + format(displayedLow) + '–' + format(displayedHigh) + ' · ' + openingView.count + '/6 根';
-    const structureLabel = session !== 'live' ? '非即時資料' : !readyOpening ? '開盤觀察 ' + openingView.count + '/6' : action.acceptedBreakout ? 'OR30 上方站穩' : action.breakout ? 'OR30 初次上破' : action.falseBreakout ? '上破後回區間' : action.breakdown && price < orLow ? '已跌破 OR30 下緣' : price < orLow ? '現價在 OR30 下方' : 'OR30 區間內';
+    const position = !Number.isFinite(price) ? 'unknown' : price > orHigh ? 'above' : price < orLow ? 'below' : 'inside';
+    const structureLabel = session !== 'live' ? '非即時資料' : !readyOpening ? '開盤觀察 ' + openingView.count + '/6'
+      : position === 'unknown' ? '現價資料不足'
+        : position === 'above' ? action.acceptedBreakout ? 'OR30 上方站穩' : action.breakout ? 'OR30 初次上破' : '現價在 OR30 上方'
+          : position === 'below' ? action.breakdown ? '已跌破 OR30 下緣' : '現價在 OR30 下方'
+            : action.falseBreakout ? '上破後回區間' : 'OR30 區間內';
     $('structure-state').textContent = structureLabel;
-    $('structure-message').textContent = session !== 'live' ? '報價不是即時狀態；只可回顧歷史結構。' : !readyOpening ? openingView.summary + '；09:30 前區間仍在形成。' : action.acceptedBreakout ? '完成 K 持續站上 OR30 高點；仍需追蹤後續是否守住。' : action.falseBreakout ? '先前上破後收回區間，等待新完成 K 再確認。' : action.breakdown && price < orLow ? '最新完成 5 分 K 與現價均在 OR30 下緣 ' + format(orLow) + ' 以下；觀察能否重新站回。' : price < orLow ? '現價低於 OR30 下緣 ' + format(orLow) + '，等待完成 K 確認。' : '目前價格仍在 OR30 區間內；完整盤中結構以原子頁為準。';
+    $('structure-message').textContent = session !== 'live' ? '報價不是即時狀態；只可回顧歷史結構。' : !readyOpening ? openingView.summary + '；09:30 前區間仍在形成。'
+      : position === 'unknown' ? '現價資料不足，不能判讀目前 OR30 位置。'
+        : position === 'above' ? action.acceptedBreakout ? '完成 K 持續站上 OR30 高點；現價仍在上方，追蹤後續是否守住。'
+          : action.breakout ? '完成 K 上破 OR30 高點；現價仍在上方，等待後續確認。'
+            : action.falseBreakout ? '先前上破後收回區間；現價再次高於 OR30 上緣 ' + format(orHigh) + '，等待新完成 K 確認。'
+              : '現價高於 OR30 上緣 ' + format(orHigh) + '；區間後的上破尚待完成 K 確認。'
+          : position === 'below' ? action.breakdown ? '最新完成 5 分 K 與現價均在 OR30 下緣 ' + format(orLow) + ' 以下；觀察能否重新站回。'
+            : '現價低於 OR30 下緣 ' + format(orLow) + '，等待完成 K 確認。'
+            : action.falseBreakout ? '先前上破後收回區間，現價仍在區間內；等待新完成 K 再確認。'
+              : action.breakout ? '先前完成 K 上破 OR30 高點；現價已回到區間內，等待新完成 K 確認。'
+                : '目前現價在 OR30 區間內；完整盤中結構以原子頁為準。';
     const pattern = readyOpening && session === 'live'
       ? MarketData.analyzeReferencePattern({ bars: today, action })
       : { title: session === 'live' ? '開盤四規則更新中' : '資料非即時', evidence: session === 'live' ? openingView.summary : '目前不能判讀即時圖型。', pending: 'OR30 完成且報價新鮮後比對區間後圖型。' };

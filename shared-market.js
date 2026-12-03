@@ -1771,9 +1771,11 @@
             : firstRiseIndex >= 0 ? `已見完成 K 高點高於開盤 ${fmt(openPrice)}；尚無後續完成 K 收低於開盤。`
                 : `尚無完成 K 高點高於開盤 ${fmt(openPrice)}。`;
         states[2] = failedReclaimBar && latest.close < openPrice ? '反彈受阻' : failedReclaimBar ? '曾受阻，已站回'
-            : beganDown ? '等待反彈' : '不適用';
+            : beganDown && latest.close > openPrice ? '反彈已站回，未出現'
+                : beganDown ? '等待反彈' : '不適用';
         messages[2] = failedReclaimBar ? `反彈曾觸及開盤 ${fmt(openPrice)} 卻收於下方；最新收 ${fmt(latest.close)}。`
-            : beganDown ? `首根收 ${fmt(first.close)} 低於開盤；尚待反彈測試。` : '首根未先跌，不能套用此情境。';
+            : states[2] === '反彈已站回，未出現' ? `反彈完成 K 收 ${fmt(latest.close)} 高於開盤 ${fmt(openPrice)}；「反彈過不了開盤價」情境未出現。`
+                : beganDown ? `首根收 ${fmt(first.close)} 低於開盤；尚待反彈測試。` : '首根未先跌，不能套用此情境。';
         states[3] = gentleRise ? '溫和價量上行' : lastThree.length < 3 || lastThree.some(bar => !Number.isFinite(bar.average)) ? '資料不足' : '未符合';
         messages[3] = gentleRise ? `最新收 ${fmt(latest.close)} 高於開盤 ${fmt(openPrice)}；近三根收盤緩升，均高於各自當根均價；最新量為前根 ${volumeRatio.toFixed(2)} 倍。`
             : states[3] === '資料不足' ? '等待三根完成 K 與各根當時的均價。'
@@ -1783,7 +1785,8 @@
                 : gentleRise ? '緩升且價量配合，等待延續確認'
                     : heldOpen ? '回落守住開盤價，觀察第二次上攻'
                         : beganUp ? '首根偏強，等待回落測試'
-                            : beganDown ? '首根偏弱，等待反彈測試' : '首根方向尚未明確';
+                            : states[2] === '反彈已站回，未出現' ? '先跌後反彈站回開盤價，第三條未出現'
+                                : beganDown ? '首根偏弱，等待反彈測試' : '首根方向尚未明確';
         return { count, high, low, latest, summary, states, messages };
     }
 

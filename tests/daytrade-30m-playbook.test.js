@@ -402,6 +402,22 @@ const failedReclaimThroughClose = [sample('09:00', 99.5, 99.2, 100, 500, 99.8),
 assert.equal(openingRule(failedReclaimThroughClose, 100).states[2], '反彈受阻');
 assert.equal(openingRule([...failedReclaimThroughClose.slice(0, 5),
     sample('09:25', 100.2, 99.9, 100.3, 460, 100.1)], 100).states[2], '曾受阻，已站回');
+const regainedOpening = [
+    { ...sample('09:00', 218.90, 218.80, 219.25, 500, 219.00), open: 219.25 },
+    sample('09:05', 218.70, 218.45, 219.00, 450, 218.75),
+    sample('09:10', 218.80, 218.60, 219.00, 440, 218.80),
+    sample('09:15', 219.10, 218.70, 219.20, 430, 219.00),
+    sample('09:20', 219.20, 219.10, 219.20, 420, 219.15),
+    sample('09:25', 220.55, 219.80, 220.55, 410, 220.60)
+];
+assert.equal(openingRule(regainedOpening.slice(0, 5), 219.25).states[2], '等待反彈',
+    'the earlier opening replay must not see the final completed candle');
+const regainedRule = openingRule(regainedOpening, 219.25);
+assert.equal(regainedRule.states[2], '反彈已站回，未出現');
+assert.match(regainedRule.messages[2], /收 220\.55 高於開盤 219\.25.*情境未出現/);
+assert.match(regainedRule.summary, /站回開盤價，第三條未出現/);
+assert.equal(openingRule([...regainedOpening, sample('09:30', 218.50, 218.30, 220.60, 500, 219.50)], 219.25).states[2],
+    '反彈已站回，未出現', 'opening rules ignore all post-09:30 candles');
 assert.equal(openingRule([sample('09:00', 100, 99.9, 100.1, 450, 99.9),
     sample('09:05', 100, 99.9, 100.1, 450, 99.9),
     sample('09:10', 100, 99.9, 100.1, 450, 99.9),

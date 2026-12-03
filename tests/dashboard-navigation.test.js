@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
-const fixedNow = Date.parse('2026-11-18T10:00:00+08:00');
+let fixedNow = Date.parse('2026-11-18T10:00:00+08:00');
 class FixedDate extends Date {
     constructor(...args) { super(...(args.length ? args : [fixedNow])); }
     static now() { return fixedNow; }
@@ -20,6 +20,8 @@ const requests = [];
 let quoteAgeMs = 0;
 let rejectIntraday = false;
 let rejectRepo = false;
+let quoteOverride = null;
+let candleOverride = null;
 let linkedBridge = null;
 let storedBridge = null;
 const savedPortfolio = { dca: [{ ticker: '006208', watchCriteria: {
@@ -47,8 +49,8 @@ async function fetchFixture(url, options) {
     }
     if (rejectIntraday && url.includes('/intraday/')) throw new Error('fixture offline');
     const symbol = url.match(/\/([^/?]+)(?:\?|$)/)?.[1] || '006208';
-    const payload = url.includes('/intraday/quote/') ? quoteFor(symbol)
-        : url.includes('/intraday/candles/') ? candles : { data: [] };
+    const payload = url.includes('/intraday/quote/') ? quoteOverride || quoteFor(symbol)
+        : url.includes('/intraday/candles/') ? candleOverride || candles : { data: [] };
     return { ok: true, status: 200, json: async () => payload };
 }
 function page(file, search = '', hash = '') {
@@ -245,5 +247,52 @@ async function until(predicate) {
     saved.set('fugle_interval', '60');
     const sixtySecondDashboard = page('index.html');
     await until(() => sixtySecondDashboard.element('market-session').textContent === 'LIVE');
+
+    quoteAgeMs = 0;
+    fixedNow = Date.parse('2026-12-03T09:30:05+08:00');
+    const openingCandles = [
+        [219.25, 219.25, 218.80, 218.90],
+        [218.90, 219.00, 218.45, 218.70],
+        [218.70, 219.00, 218.60, 218.80],
+        [218.80, 219.20, 218.70, 219.10],
+        [219.10, 219.20, 219.10, 219.20],
+        [219.20, 220.55, 219.20, 220.55]
+    ].map(([open, high, low, close], index) => ({
+        date: `2026-12-03T09:${String(index * 5).padStart(2, '0')}:00+08:00`,
+        open, high, low, close, volume: 450, average: index === 5 ? 220.60 : close
+    }));
+    candleOverride = { data: openingCandles };
+    for (const [current, expected] of [
+        [221.60, '現價在 OR30 上方'], [219.50, 'OR30 區間內'],
+        [220.55, 'OR30 區間內'], [218.45, 'OR30 區間內'],
+        [218.00, '現價在 OR30 下方']
+    ]) {
+        quoteOverride = { ...quoteFor('006208'), date: '2026-12-03', lastPrice: current, closePrice: current, openPrice: 219.25 };
+        const positionPage = page('index.html', '?symbol=006208');
+        await until(() => positionPage.element('price').textContent === current.toFixed(2));
+        assert.equal(positionPage.element('structure-detail').textContent, 'OR30 218.45–220.55');
+        assert.equal(positionPage.element('structure-state').textContent, expected,
+            `current quote ${current} and OR30 position must describe the same render`);
+        assert.match(positionPage.element('overall-message').textContent, new RegExp(expected));
+        if (current === 221.60) {
+            assert.equal(positionPage.element('opening-rule-3-state').textContent, '反彈已站回，未出現');
+            assert.match(positionPage.element('opening-rule-3-evidence').textContent, /220\.55.*219\.25.*未出現/);
+            assert.match(positionPage.element('opening-next').textContent, /第三條未出現.*開盤價上方/);
+            assert.match(positionPage.element('opening-progress-text').textContent, /6\/6/);
+            assert.match(positionPage.element('opening-progress-text').textContent, /截至 09:30/);
+            assert.match(positionPage.element('structure-message').textContent, /現價高於 OR30 上緣 220\.55.*尚待完成 K 確認/);
+        }
+    }
+    fixedNow = Date.parse('2026-12-03T09:35:05+08:00');
+    candleOverride = { data: [...openingCandles, {
+        date: '2026-12-03T09:30:00+08:00', open: 220.55, high: 221.30,
+        low: 220.50, close: 221.20, volume: 800, average: 221.00
+    }] };
+    quoteOverride = { ...quoteFor('006208'), date: '2026-12-03', lastPrice: 219.50, closePrice: 219.50, openPrice: 219.25 };
+    const returnedPage = page('index.html', '?symbol=006208');
+    await until(() => returnedPage.element('price').textContent === '219.50');
+    assert.equal(returnedPage.element('structure-state').textContent, 'OR30 區間內',
+        'a completed breakout cannot override a current quote back inside OR30');
+    assert.match(returnedPage.element('structure-message').textContent, /先前完成 K 上破.*現價已回到區間內/);
     console.log('dashboard settings, ticker navigation, and calculator shared-key tests passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });
