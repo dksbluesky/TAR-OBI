@@ -343,9 +343,15 @@
     $('trend-evidence').textContent = last ? '最新完成K ' + timeLabel(last.start) + ' 收 ' + format(last.close) + '；' + bias + '。' + (signals.length ? '今日曾標記 ' + signals.at(-1).label + '（' + timeLabel(signals.at(-1).start) + '），是當時事件，非目前進場訊號。' : '今日尚無 H/L 標記。') : '此週期目前只有形成中的 K；等待完成後才判讀。';
     const recentEnough = last && asOf - (last.start + selected * 60000) <= selected * 60000 + 2 * refreshMs + 15000;
     const pattern = session !== 'live' ? { title: selected + ' 分 · 非即時資料', evidence: '目前不能判讀即時價格行為。', pending: '等待新鮮報價與已完成 K。' }
-      : !recentEnough ? { title: selected + ' 分 · K 線資料未更新', evidence: '最新完成 K 截至 ' + timeLabel(last?.start + selected * 60000) + '；報價截至 ' + timeLabel(asOf) + '。', pending: '等待此週期的新完成 K，暫不更新價格行為判讀。' }
+      : !last ? { title: selected + ' 分 · 等待首根完成 K', evidence: '此週期目前尚無已完成 K；報價截至 ' + timeLabel(asOf) + '。', pending: '等待本週期 K 完成後再判讀。' }
+        : !recentEnough ? { title: selected + ' 分 · K 線資料未更新', evidence: '最新完成 K 截至 ' + timeLabel(last.start + selected * 60000) + '；報價截至 ' + timeLabel(asOf) + '。', pending: '等待此週期的新完成 K，暫不更新價格行為判讀。' }
         : MarketData.analyzePriceActionGuidance({ bars: calculation.filter(b => b.date === quote.date), ema: emaValues.get(last.start), signals, period: selected, rangeHigh: orHigh, rangeLow: orLow, currentPrice });
-    $('pattern-title').textContent = pattern.title; $('pattern-evidence').textContent = pattern.evidence; $('pattern-pending').textContent = pattern.pending;
+    const missingNext = [];
+    if (last && !Number.isFinite(emaValues.get(last.start))) missingNext.push('EMA20');
+    if (!Number.isFinite(currentPrice)) missingNext.push('有效即時報價');
+    const nextStep = last && recentEnough && missingNext.length
+      ? '下一步條件：無法判定（缺少：' + missingNext.join('、') + '）。' : pattern.pending;
+    $('pattern-title').textContent = pattern.title; $('pattern-evidence').textContent = pattern.evidence; $('pattern-pending').textContent = nextStep;
     $('chart-note').textContent = '今日 ' + selected + ' 分 K ' + chartBars.length + ' 根（' + (chartBars.some(b => !b.complete) ? '含形成中 K' : '均已完成') + '）' + (selected === 5 ? '' : '；由 5 分 K 合成') + '；EMA20 與 H/L 使用 ' + (history.length ? '前日已完成 K 預熱' : '今日可用 K，歷史資料未取得') + '。' + (chartBars.some(b => b.sessionShort) ? '尾盤不足 ' + selected + ' 分的 K 會顯示，但不參與趨勢及 EMA20/H/L 判讀。' : '') + '藍線 EMA20、紫線逐根均價、橘線目前 VWAP、深灰開盤、淺灰' + (Number.isFinite(orHigh) ? ' OR30' : '暫定區間') + '高低' + (Number.isFinite(currentPrice) ? '、天藍虛線現價' : '') + '。';
     document.querySelectorAll('[data-tf]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.tf) === selected)));
   }

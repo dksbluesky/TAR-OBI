@@ -318,9 +318,10 @@ async function until(predicate) {
     assert.equal(returnedPage.element('structure-state').textContent, 'OR30 區間內',
         'a completed breakout cannot override a current quote back inside OR30');
     assert.match(returnedPage.element('structure-message').textContent, /先前完成 K 上破.*現價已回到區間內/);
-    assert.match(returnedPage.element('pattern-title').textContent, /^5 分 · 完成 K 曾上破，現價已回落$/);
+    assert.match(returnedPage.element('pattern-title').textContent, /^5 分 · 本根完成 K 收過 OR30 上緣$/);
+    assert.equal(returnedPage.element('pattern-pending').textContent, '下一步條件：無法判定（缺少：EMA20）。');
     emit(returnedPage.element('tf-15'), 'click');
-    assert.match(returnedPage.element('pattern-title').textContent, /^15 分 · OR30 區間內$/,
+    assert.match(returnedPage.element('pattern-title').textContent, /^15 分 · 收盤與高低點較前根抬高$/,
         'Price Action follows the selected completed 15-minute candles');
     emit(returnedPage.element('tf-30'), 'click');
     assert.match(returnedPage.element('pattern-title').textContent, /^30 分 · 價格行為資料不足$/,

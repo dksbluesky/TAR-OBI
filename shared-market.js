@@ -1866,65 +1866,69 @@
         return none;
     }
 
-    // Describe completed-bar evidence and a condition to check next. Entry Assessment owns entry decisions.
+    // Report observable completed-bar changes; OR30, EMA and H/L are context, not trade signals.
     function analyzePriceActionGuidance({ bars = [], ema, signals = [], period = 5, rangeHigh, rangeLow, currentPrice }) {
-        const recent = bars.slice(-3);
-        const latest = recent.at(-1);
+        const latest = bars.at(-1), previous = bars.at(-2);
         const fmt = value => Number(value).toFixed(2);
         const insufficient = {
             title: `${period} 分 · 價格行為資料不足`,
-            evidence: latest ? `最新已完成 K 收 ${fmt(latest.close)}；需要至少兩根連續已完成 ${period} 分 K。`
-                : `尚無已完成 ${period} 分 K。`,
+            evidence: latest ? `最新已完成 K 收 ${fmt(latest.close)}；需要兩根連續已完成 ${period} 分 K。`
+                : `尚無兩根連續已完成 ${period} 分 K。`,
             pending: '下一根完成 K 後再檢查；進場決定仍以 Entry Assessment 為準。'
         };
-        if (recent.length < 2) return insufficient;
-        if (recent.some((bar, index) => !Number.isFinite(bar.start) || !Number.isFinite(bar.close)
-            || !Number.isFinite(bar.high) || !Number.isFinite(bar.low)
-            || (index && bar.start - recent[index - 1].start !== period * 60000))) return insufficient;
-        const previous = recent.at(-2);
+        if (!latest || !previous || [previous, latest].some(bar => !Number.isFinite(bar.start)
+            || !Number.isFinite(bar.close) || !Number.isFinite(bar.high) || !Number.isFinite(bar.low))
+            || latest.start - previous.start !== period * 60000) return insufficient;
+
         const volume = Number.isFinite(latest.volume) && Number.isFinite(previous.volume) && previous.volume > 0
             ? `；量為前根 ${(latest.volume / previous.volume).toFixed(2)} 倍` : '；相鄰完成 K 量能不可比較';
         const signal = signals.find(item => item.start === latest.start);
-        const hl = signal ? `；本根標記 ${signal.label}` : '';
-        const hasEma = Number.isFinite(ema);
-        const emaPosition = !hasEma ? '資料不足' : latest.close > ema ? '上方' : latest.close < ema ? '下方' : '附近';
-        const evidence = `${period} 分最新完成 K 收 ${fmt(latest.close)}；${hasEma ? `EMA20 ${fmt(ema)} ${emaPosition}` : 'EMA20 資料不足'}`
-            + `；前根收 ${fmt(previous.close)}${volume}${hl}`
-            + (Number.isFinite(currentPrice) ? `；現價 ${fmt(currentPrice)}` : '') + '。';
+        const emaText = Number.isFinite(ema) ? `EMA20 ${fmt(ema)}（收盤${latest.close > ema ? '高於' : latest.close < ema ? '低於' : '等於'}）`
+            : 'EMA20 資料不足';
+        const orText = Number.isFinite(rangeHigh) && Number.isFinite(rangeLow)
+            ? `；OR30 ${fmt(rangeLow)}–${fmt(rangeHigh)}，本根收盤${latest.close > rangeHigh ? '高於上緣' : latest.close < rangeLow ? '低於下緣' : '在區間內'}` : '';
+        const evidence = `${period} 分最新完成 K 收 ${fmt(latest.close)}，前根收 ${fmt(previous.close)}`
+            + `；本根高／低 ${fmt(latest.high)}／${fmt(latest.low)}，前根高／低 ${fmt(previous.high)}／${fmt(previous.low)}`
+            + `${volume}；${emaText}${orText}${signal ? `；本根標記 ${signal.label}` : ''}`
+            + (Number.isFinite(currentPrice) ? `；現價 ${fmt(currentPrice)}（形成中的 K 尚未確認）` : '') + '。';
         const entry = '條件成立後仍須查看 Entry Assessment。';
+        let title, pending;
+        if (Number.isFinite(rangeHigh) && previous.close <= rangeHigh && latest.close > rangeHigh) {
+            title = `${period} 分 · 本根完成 K 收過 OR30 上緣`;
+            pending = `下一步：觀察下一根完成 K 是否仍收高於 ${fmt(rangeHigh)}；若收回其下，本次上破未獲延續。`;
+        } else if (Number.isFinite(rangeHigh) && previous.close > rangeHigh && latest.close <= rangeHigh) {
+            title = `${period} 分 · 前根在 OR30 上方，本根收回上緣以下`;
+            pending = `下一步：等待新的完成 K 重新收高於 ${fmt(rangeHigh)}；目前不能稱為持續站上。`;
+        } else if (Number.isFinite(rangeLow) && previous.close >= rangeLow && latest.close < rangeLow) {
+            title = `${period} 分 · 本根完成 K 收低於 OR30 下緣`;
+            pending = `下一步：觀察下一根完成 K 是否仍收低於 ${fmt(rangeLow)}；若收回其上，本次下破未獲延續。`;
+        } else if (Number.isFinite(rangeLow) && previous.close < rangeLow && latest.close >= rangeLow) {
+            title = `${period} 分 · 前根在 OR30 下方，本根收回下緣以上`;
+            pending = `下一步：觀察下一根完成 K 能否維持在 ${fmt(rangeLow)} 以上；仍需確認是否重新進入區間。`;
+        } else if (latest.close > previous.close && latest.high > previous.high && latest.low > previous.low) {
+            title = `${period} 分 · 收盤與高低點較前根抬高`;
+            pending = `下一步：觀察下一根完成 K 能否繼續收高於 ${fmt(latest.close)}；若低點跌破 ${fmt(latest.low)}，這段兩根 K 的抬高未延續。`;
+        } else if (latest.close < previous.close && latest.high < previous.high && latest.low < previous.low) {
+            title = `${period} 分 · 收盤與高低點較前根降低`;
+            pending = `下一步：觀察下一根完成 K 能否重新收高於 ${fmt(latest.close)}；若繼續收低於 ${fmt(latest.low)}，這段兩根 K 的下降仍在延續。`;
+        } else {
+            title = `${period} 分 · 相鄰 K 棒方向未一致`;
+            pending = `下一步：等待完成 K 收過近兩根高點 ${fmt(Math.max(previous.high, latest.high))}`
+                + ` 或收低於低點 ${fmt(Math.min(previous.low, latest.low))}，再判讀新方向。`;
+        }
         if (Number.isFinite(rangeHigh) && latest.close > rangeHigh
-            && Number.isFinite(currentPrice) && currentPrice <= rangeHigh) return {
-            title: `${period} 分 · 完成 K 曾上破，現價已回落`, evidence: evidence + ` OR30 上緣 ${fmt(rangeHigh)}。`,
-            pending: `下一步：等待新的完成 K 重新收在 ${fmt(rangeHigh)} 上方；先前上破未延續。${entry}`
-        };
-        if (Number.isFinite(rangeHigh) && latest.close > rangeHigh) return {
-            title: `${period} 分 · 完成 K 站上 OR30 上緣`, evidence: evidence + ` OR30 上緣 ${fmt(rangeHigh)}。`,
-            pending: hasEma && latest.close <= ema
-                ? `下一步：先等完成 K 站回 EMA20 ${fmt(ema)}，並維持在 OR30 上緣 ${fmt(rangeHigh)} 之上；否則暫不視為偏多延續。${entry}`
-                : `下一步：觀察下一根完成 K 能否守住 ${fmt(rangeHigh)}；若收回其下，上破延續線索失效。${entry}`
-        };
-        if (Number.isFinite(rangeLow) && latest.close < rangeLow
-            && Number.isFinite(currentPrice) && currentPrice >= rangeLow) return {
-            title: `${period} 分 · 完成 K 曾跌破，現價${currentPrice > rangeLow ? '已回到下緣上方' : '觸及下緣'}`,
-            evidence: evidence + ` OR30 下緣 ${fmt(rangeLow)}。`,
-            pending: `下一步：等待新的完成 K 也收在 ${fmt(rangeLow)} 上方，確認支撐是否恢復。${entry}`
-        };
-        if (Number.isFinite(rangeLow) && latest.close < rangeLow) return {
-            title: `${period} 分 · 完成 K 跌破 OR30 下緣`, evidence: evidence + ` OR30 下緣 ${fmt(rangeLow)}。`,
-            pending: `下一步：暫緩偏多進場；等待完成 K 重新收在 ${fmt(rangeLow)} 上方。站回前，支撐尚未恢復。${entry}`
-        };
-        if (Number.isFinite(rangeHigh) && Number.isFinite(rangeLow)) return {
-            title: `${period} 分 · ${Number.isFinite(currentPrice) && (currentPrice > rangeHigh || currentPrice < rangeLow) ? '完成 K 仍在區間，現價暫時越界' : 'OR30 區間內'}`,
-            evidence: evidence + ` OR30 ${fmt(rangeLow)}–${fmt(rangeHigh)}。`,
-            pending: `下一步：等待完成 K 收過 ${fmt(rangeHigh)} 或跌破 ${fmt(rangeLow)}，再檢查能否站穩／站回；區間內不推定突破。${entry}`
-        };
-        if (!hasEma) return insufficient;
-        return {
-            title: `${period} 分 · EMA20 ${emaPosition}`, evidence,
-            pending: latest.close > ema
-                ? `下一步：觀察下一根完成 K 能否收過 ${fmt(latest.high)} 並維持 EMA20 ${fmt(ema)} 上方；若收回 EMA20 下方，偏多線索失效。${entry}`
-                : `下一步：等待完成 K 收回 EMA20 ${fmt(ema)} 上方；站回前暫緩偏多進場。${entry}`
-        };
+            && Number.isFinite(currentPrice) && currentPrice <= rangeHigh)
+            pending = `現價已回到 OR30 上緣 ${fmt(rangeHigh)} 以下，但本週期 K 尚未完成；等待下一根完成 K 確認。`;
+        else if (Number.isFinite(rangeLow) && latest.close < rangeLow
+            && Number.isFinite(currentPrice) && currentPrice >= rangeLow)
+            pending = `現價已回到 OR30 下緣 ${fmt(rangeLow)} 以上，但本週期 K 尚未完成；等待下一根完成 K 確認。`;
+        else if (Number.isFinite(rangeHigh) && latest.close <= rangeHigh
+            && Number.isFinite(currentPrice) && currentPrice > rangeHigh)
+            pending = `現價已高於 OR30 上緣 ${fmt(rangeHigh)}，但本週期完成 K 尚未確認上破；等待收盤。`;
+        else if (Number.isFinite(rangeLow) && latest.close >= rangeLow
+            && Number.isFinite(currentPrice) && currentPrice < rangeLow)
+            pending = `現價已低於 OR30 下緣 ${fmt(rangeLow)}，但本週期完成 K 尚未確認下破；等待收盤。`;
+        return { title, evidence, pending: pending + entry };
     }
 
     // Use completed candles in chronological order. Earlier sessions may warm EMA20,

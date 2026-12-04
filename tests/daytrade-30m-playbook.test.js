@@ -274,7 +274,7 @@ assert.equal(element('structure-pattern').textContent, '目前無有效盤中結
 assert.doesNotMatch(element('event-timeline').innerHTML, /09:35|11:15/,
     'the 09:30 view contains no future events');
 assert.equal(title([...opening, breakout], '09:36'), 'CONTINUE');
-assert.match(element('reference-title').textContent, /^5 分 · 完成 K 站上 OR30 上緣$/,
+assert.match(element('reference-title').textContent, /^5 分 · 本根完成 K 收過 OR30 上緣$/,
     'Market Structure Price Action uses completed 5-minute candles without numbered reference charts');
 assert.match(element('reference-pending').textContent, /下一根完成 K.*Entry Assessment/);
 assert.match(element('event-timeline').innerHTML, /09:35 向上突破/,
