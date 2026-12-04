@@ -353,9 +353,12 @@ const heldThroughClose = [risingFirst, sample('09:05', 100.3, 100, 100.6, 450, 1
     sample('09:20', 100.4, 100, 100.6, 420, 100.3),
     sample('09:25', 100.2, 100, 100.5, 410, 100.1)];
 assert.equal(openingRule(heldThroughClose, 100).states[0], '守住，觀察再攻');
-assert.equal(openingRule([...heldThroughClose.slice(0, 5),
-    sample('09:25', 99.8, 99.7, 100.5, 410, 99.9)], 100).states[0], '開盤價已失守',
-    'the final 09:25 close below the first open cannot satisfy the hold rule');
+const lostHold = openingRule([...heldThroughClose.slice(0, 5),
+    sample('09:25', 99.8, 99.7, 100.5, 410, 99.9)], 100);
+assert.equal(lostHold.states[0], '次要線索',
+    'the broken hold remains evidence without becoming a second warning');
+assert.equal(lostHold.states[1], '跌破警示');
+assert.match(lostHold.messages[0], /回落曾低於開盤 100\.00.*第 2 條為主判讀/);
 assert.equal(openingRule([risingFirst, sample('09:05', 99.8, 99.6, 100.3, 600, 100)], 100).states[1],
     '跌破警示');
 const finalCandleLoss = [
@@ -402,6 +405,36 @@ const failedReclaimThroughClose = [sample('09:00', 99.5, 99.2, 100, 500, 99.8),
 assert.equal(openingRule(failedReclaimThroughClose, 100).states[2], '反彈受阻');
 assert.equal(openingRule([...failedReclaimThroughClose.slice(0, 5),
     sample('09:25', 100.2, 99.9, 100.3, 460, 100.1)], 100).states[2], '曾受阻，已站回');
+const overlappingWarnings = [
+    { ...sample('09:00', 223.80, 223.60, 224.85, 500, 224.00), open: 224.00 },
+    sample('09:05', 222.50, 222.40, 224.10, 520, 223.00),
+    sample('09:10', 222.80, 222.30, 223.10, 480, 222.70),
+    sample('09:15', 223.00, 222.70, 223.20, 470, 222.90),
+    sample('09:20', 223.20, 222.90, 223.40, 460, 223.10),
+    sample('09:25', 223.35, 223.10, 223.60, 450, 223.25)
+];
+const oneWarning = openingRule(overlappingWarnings, 224);
+assert.equal(oneWarning.states[1], '次要線索', 'the earlier rise remains evidence, not a second warning');
+assert.match(oneWarning.messages[1], /224\.85.*222\.50.*第 3 條為主判讀/);
+assert.equal(oneWarning.states[2], '反彈受阻');
+assert.match(oneWarning.summary, /先跌後反彈受阻/);
+assert.equal(oneWarning.states.filter(state => ['跌破警示', '反彈受阻', '守住，觀察再攻', '溫和價量上行'].includes(state)).length, 1);
+renderPriceAction(oneWarning, null, true);
+assert.equal(element('pa-reversal-state').textContent, '次要線索');
+assert.equal(element('pa-weak-state').textContent, '反彈受阻');
+assert.equal(openingRule([...overlappingWarnings, sample('09:30', 225, 223, 226, 500, 224)], 224).summary,
+    oneWarning.summary, 'post-09:30 candles cannot change the opening result');
+const overlappingBullish = [
+    { ...sample('09:00', 100.2, 100, 100.4, 400, 100.1), open: 100 },
+    sample('09:05', 100.3, 100.1, 100.5, 410, 100.2),
+    sample('09:10', 100.25, 100.1, 100.4, 420, 100.2),
+    sample('09:15', 100.3, 100.1, 100.4, 430, 100.2),
+    sample('09:20', 100.4, 100.2, 100.5, 440, 100.3),
+    sample('09:25', 100.5, 100.3, 100.6, 450, 100.4)
+];
+const oneBullish = openingRule(overlappingBullish, 100);
+assert.equal(oneBullish.states[0], '次要線索', 'a held-open clue is not a second positive result');
+assert.equal(oneBullish.states[3], '溫和價量上行');
 const regainedOpening = [
     { ...sample('09:00', 218.90, 218.80, 219.25, 500, 219.00), open: 219.25 },
     sample('09:05', 218.70, 218.45, 219.00, 450, 218.75),

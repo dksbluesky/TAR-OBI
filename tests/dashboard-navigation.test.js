@@ -147,6 +147,25 @@ async function until(predicate) {
     assert.equal(dashboard.element('opening-open').textContent, '100.00');
     assert.equal(dashboard.element('opening-rule-2-state').textContent, '跌破警示');
     assert.match(dashboard.element('opening-next').textContent, /最新完成 K 收於開盤價下方/);
+    const overlappingOpening = [
+        [224.00, 224.85, 223.60, 223.80],
+        [223.80, 224.10, 222.40, 222.50],
+        [222.50, 223.10, 222.30, 222.80],
+        [222.80, 223.20, 222.70, 223.00],
+        [223.00, 223.40, 222.90, 223.20],
+        [223.20, 223.60, 223.10, 223.35]
+    ].map(([open, high, low, close], index) => ({
+        start: Date.parse(`${day}T09:00:00+08:00`) + index * 300000,
+        date: day, minute: 540 + index * 5, open, high, low, close,
+        volume: 500, average: close
+    }));
+    dashboard.renderOpening({ date: day, openPrice: 224 }, overlappingOpening, 'live');
+    assert.equal(dashboard.element('opening-rule-2-state').textContent, '次要線索');
+    assert.equal(dashboard.element('opening-rule-3-state').textContent, '反彈受阻');
+    assert.match(dashboard.element('opening-read').textContent, /先跌後反彈受阻/);
+    assert.match(dashboard.element('opening-next').textContent, /第三條已出現/);
+    assert.equal(dashboard.element('opening-rule-2-state').parentElement.dataset.tone, 'neutral');
+    assert.equal(dashboard.element('opening-rule-3-state').parentElement.dataset.tone, 'alert');
     assert.equal(dashboard.element('symbol').value, '006208');
     assert.match(dashboard.html, /id="settings-api-key"/);
     assert.match(dashboard.html, /id="zone-sync"[^>]*>[^<]*同步 Active Zone<\/button><button id="settings-toggle"/);

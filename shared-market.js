@@ -1780,6 +1780,18 @@
         messages[3] = gentleRise ? `最新收 ${fmt(latest.close)} 高於開盤 ${fmt(openPrice)}；近三根收盤緩升，均高於各自當根均價；最新量為前根 ${volumeRatio.toFixed(2)} 倍。`
             : states[3] === '資料不足' ? '等待三根完成 K 與各根當時的均價。'
                 : `最新收 ${fmt(latest.close)} 須高於開盤 ${fmt(openPrice)}，且緩升、逐根均價上方與溫和放量須同時成立。`;
+        const primaryRule = beganDown && states[2] === '反彈受阻' ? 2
+            : states[1] === '跌破警示' ? 1
+                : states[3] === '溫和價量上行' ? 3
+                    : states[0] === '守住，觀察再攻' ? 0 : null;
+        if (primaryRule !== null) {
+            const activeStates = ['守住，觀察再攻', '開盤價已失守', '跌破警示', '反彈受阻', '溫和價量上行'];
+            states.forEach((state, index) => {
+                if (index === primaryRule || !activeStates.includes(state)) return;
+                states[index] = '次要線索';
+                messages[index] += ` 此條保留價位證據，本次以第 ${primaryRule + 1} 條為主判讀。`;
+            });
+        }
         const summary = states[1] === '跌破警示' ? '先漲後失守開盤價，偏多假設受損'
             : states[2] === '反彈受阻' ? '先跌後反彈受阻，短線偏弱'
                 : gentleRise ? '緩升且價量配合，等待延續確認'
