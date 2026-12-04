@@ -54,7 +54,7 @@ assert.equal(completedTodayBars({ data: [opening[1], ...opening, bar('09:30', 10
 const risingOr30Opening = [{ ...opening[0], close: 100.5 }, ...opening.slice(1)];
 assert.doesNotThrow(() => title(risingOr30Opening, '09:31', 100.2),
     'OR30 completion before the first post-opening candle must not read a missing latest candle');
-assert.match(element('reference-title').textContent, /尚無可核對的圖型/);
+assert.match(element('reference-title').textContent, /等待有效區間後資料/);
 assert.equal(completedTodayBars({ data: [...opening,
     { ...opening[0], date: '2026-07-24T09:00:00+08:00' }] },
     new Date(at('09:30'))).length, 6, 'previous-day candles are excluded');
@@ -274,6 +274,9 @@ assert.equal(element('structure-pattern').textContent, '目前無有效盤中結
 assert.doesNotMatch(element('event-timeline').innerHTML, /09:35|11:15/,
     'the 09:30 view contains no future events');
 assert.equal(title([...opening, breakout], '09:36'), 'CONTINUE');
+assert.match(element('reference-title').textContent, /^5 分 · 完成 K 站上 OR30 上緣$/,
+    'Market Structure Price Action uses completed 5-minute candles without numbered reference charts');
+assert.match(element('reference-pending').textContent, /下一根完成 K.*Entry Assessment/);
 assert.match(element('event-timeline').innerHTML, /09:35 向上突破/,
     'the event time is the completion time of the confirming candle');
 assert.equal(title([...opening, breakout, bar('11:15', 103, 101.5, 103.2, 1000)],

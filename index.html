@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TAR-OBI 盤中儀表板</title>
-  <script src="./shared-market.js?v=opening-primary-20261204"></script>
+  <script src="./shared-market.js?v=price-action-guidance-20261204"></script>
   <script src="./candle-inspector.js?v=20261201"></script>
   <script src="./bridge-loader.js"></script>
   <script src="./cloud-bridge.js"></script>
@@ -341,6 +341,11 @@
     const bias = last && Number.isFinite(ema[lastIndex]) ? last.close > ema[lastIndex] ? 'EMA20 上方' : last.close < ema[lastIndex] ? 'EMA20 下方' : '接近 EMA20' : 'EMA20 資料不足';
     $('trend').textContent = last ? selected + ' 分 · ' + bias : selected + ' 分 · 尚無完成 K';
     $('trend-evidence').textContent = last ? '最新完成K ' + timeLabel(last.start) + ' 收 ' + format(last.close) + '；' + bias + '。' + (signals.length ? '今日曾標記 ' + signals.at(-1).label + '（' + timeLabel(signals.at(-1).start) + '），是當時事件，非目前進場訊號。' : '今日尚無 H/L 標記。') : '此週期目前只有形成中的 K；等待完成後才判讀。';
+    const recentEnough = last && asOf - (last.start + selected * 60000) <= selected * 60000 + 2 * refreshMs + 15000;
+    const pattern = session !== 'live' ? { title: selected + ' 分 · 非即時資料', evidence: '目前不能判讀即時價格行為。', pending: '等待新鮮報價與已完成 K。' }
+      : !recentEnough ? { title: selected + ' 分 · K 線資料未更新', evidence: '最新完成 K 截至 ' + timeLabel(last?.start + selected * 60000) + '；報價截至 ' + timeLabel(asOf) + '。', pending: '等待此週期的新完成 K，暫不更新價格行為判讀。' }
+        : MarketData.analyzePriceActionGuidance({ bars: calculation.filter(b => b.date === quote.date), ema: emaValues.get(last.start), signals, period: selected, rangeHigh: orHigh, rangeLow: orLow, currentPrice });
+    $('pattern-title').textContent = pattern.title; $('pattern-evidence').textContent = pattern.evidence; $('pattern-pending').textContent = pattern.pending;
     $('chart-note').textContent = '今日 ' + selected + ' 分 K ' + chartBars.length + ' 根（' + (chartBars.some(b => !b.complete) ? '含形成中 K' : '均已完成') + '）' + (selected === 5 ? '' : '；由 5 分 K 合成') + '；EMA20 與 H/L 使用 ' + (history.length ? '前日已完成 K 預熱' : '今日可用 K，歷史資料未取得') + '。' + (chartBars.some(b => b.sessionShort) ? '尾盤不足 ' + selected + ' 分的 K 會顯示，但不參與趨勢及 EMA20/H/L 判讀。' : '') + '藍線 EMA20、紫線逐根均價、橘線目前 VWAP、深灰開盤、淺灰' + (Number.isFinite(orHigh) ? ' OR30' : '暫定區間') + '高低' + (Number.isFinite(currentPrice) ? '、天藍虛線現價' : '') + '。';
     document.querySelectorAll('[data-tf]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.tf) === selected)));
   }
@@ -409,10 +414,6 @@
             : action.falseBreakout ? '先前上破後收回區間，現價仍在區間內；等待新完成 K 再確認。'
               : action.breakout ? '先前完成 K 上破 OR30 高點；現價已回到區間內，等待新完成 K 確認。'
                 : '目前現價在 OR30 區間內；完整盤中結構以原子頁為準。';
-    const pattern = readyOpening && session === 'live'
-      ? MarketData.analyzeReferencePattern({ bars: today, action })
-      : { title: session === 'live' ? '開盤四規則更新中' : '資料非即時', evidence: session === 'live' ? openingView.summary : '目前不能判讀即時圖型。', pending: 'OR30 完成且報價新鮮後比對區間後圖型。' };
-    $('pattern-title').textContent = pattern.title; $('pattern-evidence').textContent = pattern.evidence; $('pattern-pending').textContent = pattern.pending;
     $('overall-message').textContent = session !== 'live' ? '目前資料非即時；盤中判斷停用，以下僅供回顧。' : !readyOpening ? '開盤四規則（' + openingView.count + '/6）：' + openingView.summary + '。09:30 前不判完整 OR30；進場評估：' + assessment.state + '。' : '市場結構：' + structureLabel + '。進場評估：' + assessment.state + '。兩者須分開判讀。';
     setDataStale(session === 'stale');
     renderChart();

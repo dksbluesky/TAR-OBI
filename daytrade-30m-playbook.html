@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Intraday Market Structure | TAR-OBI</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="./shared-market.js?v=opening-primary-20261204"></script>
+    <script src="./shared-market.js?v=price-action-guidance-20261204"></script>
     <script src="./candle-inspector.js?v=20261201"></script>
     <meta name="theme-color" content="#4338ca">
     <style>body{font-family:Inter,sans-serif}</style>
@@ -458,8 +458,8 @@
                 ? openingRead.messages[index] : '等待新鮮報價與已完成開盤 K。';
         });
         $('reference-title').textContent = reference?.title || '等待有效區間後資料';
-        $('reference-evidence').textContent = reference?.evidence || '開盤四規則與 OR30 後的參考圖型分開判讀。';
-        $('reference-pending').textContent = reference?.pending || 'OR30 完成且報價新鮮後比對區間後圖型。';
+        $('reference-evidence').textContent = reference?.evidence || '開盤四規則與 OR30 後的價格行為分開判讀。';
+        $('reference-pending').textContent = reference?.pending || 'OR30 完成且報價新鮮後，使用已完成 5 分 K 判讀。';
     }
     function renderStructureChart(bars, openPrice, openingRead, rangeHigh, rangeLow, current, live, symbol, marketDate) {
         const svg = $('structure-chart');
@@ -747,7 +747,12 @@
                             : '等待下一根完成 K，檢查開盤價與逐根均價。';
             }
         }
-        const reference = valid ? window.MarketData.analyzeReferencePattern({ bars, action }) : null;
+        const historyKey = `${symbol}:${quote.date}`;
+        const calculation = [...(hlHistory.key === historyKey ? hlHistory.bars : []), ...bars];
+        const indicators = window.MarketData.calculateHlSignals(calculation);
+        const reference = valid && afterOpen.length ? window.MarketData.analyzePriceActionGuidance({
+            bars, ema: indicators.ema.at(-1), signals: indicators.signals, period: 5, rangeHigh, rangeLow, currentPrice: current
+        }) : null;
         renderPriceAction(openingRead, reference, Boolean(openingLive));
         latestChartArgs = [bars, openPrice, openingRead, rangeHigh, rangeLow, current, quoteSession === 'live', symbol, quote.date];
         renderStructureChart(...latestChartArgs);

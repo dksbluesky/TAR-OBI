@@ -73,6 +73,11 @@ function page(file, search = '', hash = '') {
         });
         return elements.get(id);
     }
+    const timeframeButtons = [5, 15, 30, 60, 120].map(period => {
+        const button = element(`tf-${period}`);
+        button.dataset.tf = String(period);
+        return button;
+    });
     element('opening-replay').value = 'current';
     element('opening-replay').options.push({ value: 'current' });
     element('settings-panel').hidden = true;
@@ -81,7 +86,7 @@ function page(file, search = '', hash = '') {
         setTimeout, clearTimeout, setInterval: callback => { intervals.push(callback); return intervals.length; }, clearInterval() {},
         localStorage, location: { search, hash, reload() { reloads++; } }, fetch: fetchFixture,
         document: { getElementById: element, createElement: () => ({ value: '', textContent: '' }),
-            querySelectorAll: () => [], hidden: false,
+            querySelectorAll: selector => selector === '[data-tf]' ? timeframeButtons : [], hidden: false,
             addEventListener(type, callback) { documentEvents[type] = callback; } },
         addEventListener(type, callback) { windowEvents[type] = callback; }, TarObiBridge: {
             STORAGE_KEY: 'etfDca.executionBridge.v1',
@@ -313,5 +318,12 @@ async function until(predicate) {
     assert.equal(returnedPage.element('structure-state').textContent, 'OR30 區間內',
         'a completed breakout cannot override a current quote back inside OR30');
     assert.match(returnedPage.element('structure-message').textContent, /先前完成 K 上破.*現價已回到區間內/);
+    assert.match(returnedPage.element('pattern-title').textContent, /^5 分 · 完成 K 曾上破，現價已回落$/);
+    emit(returnedPage.element('tf-15'), 'click');
+    assert.match(returnedPage.element('pattern-title').textContent, /^15 分 · OR30 區間內$/,
+        'Price Action follows the selected completed 15-minute candles');
+    emit(returnedPage.element('tf-30'), 'click');
+    assert.match(returnedPage.element('pattern-title').textContent, /^30 分 · 價格行為資料不足$/,
+        'one completed 30-minute bar cannot support a pattern');
     console.log('dashboard settings, ticker navigation, and calculator shared-key tests passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });
