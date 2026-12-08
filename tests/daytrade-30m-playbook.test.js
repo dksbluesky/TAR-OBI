@@ -361,11 +361,12 @@ const lostHold = openingRule([...heldThroughClose.slice(0, 5),
 assert.equal(lostHold.states[0], '次要線索',
     'the broken hold remains evidence without becoming a second warning');
 assert.equal(lostHold.states[1], '跌破警示');
+assert.equal(lostHold.states[2], '不適用', 'a first-candle rise excludes the first-down path');
 assert.match(lostHold.messages[0], /回落曾低於開盤 100\.00.*第 2 條為主判讀/);
 assert.equal(openingRule([risingFirst, sample('09:05', 99.8, 99.6, 100.3, 600, 100)], 100).states[1],
     '跌破警示');
 const finalCandleLoss = [
-    sample('09:00', 100, 99.9, 100.5, 500, 100),
+    sample('09:00', 100.1, 99.9, 100.5, 500, 100),
     sample('09:05', 100.2, 100, 100.3, 450, 100.1),
     sample('09:10', 100.1, 100, 100.2, 440, 100.1),
     sample('09:15', 100.05, 100, 100.2, 430, 100.05),
@@ -375,12 +376,15 @@ const finalCandleLoss = [
 assert.equal(openingRule(finalCandleLoss.slice(0, 5), 100).states[1], '未出現',
     'the 09:25–09:30 candle cannot affect an earlier replay');
 assert.equal(openingRule(finalCandleLoss, 100).states[1], '跌破警示',
-    'an earlier high above open and the completed 09:25 close below open establish the sequence');
+    'the first completed candle closed above open and the 09:25 candle closed below open');
 assert.match(openingRule(finalCandleLoss, 100).messages[1], /高 100\.50.*收 99\.50 跌破/);
 assert.equal(openingRule(finalCandleLoss.map(item => ({ ...item, high: 100 })), 100).states[1], '不適用',
     'a later close below open alone does not establish an earlier rise');
-const finalCandleBars = finalCandleLoss.map(item => ({
-    date: new Date(item.start).toISOString(), open: item.close, high: item.high,
+assert.equal(openingRule([{ ...sample('09:00', 100, 99.9, 100.5, 500, 100), open: 100 },
+    sample('09:05', 99.5, 99.3, 100, 600, 99.7)], 100).states[1], '不適用',
+    'an intrabar high does not establish a first-candle rise when its close equals the open');
+const finalCandleBars = finalCandleLoss.map((item, index) => ({
+    date: new Date(item.start).toISOString(), open: index === 0 ? 100 : item.close, high: item.high,
     low: item.low, close: item.close, volume: item.volume, average: item.average
 }));
 title(finalCandleBars, '09:29', 100);
@@ -417,13 +421,13 @@ const overlappingWarnings = [
     sample('09:25', 223.35, 223.10, 223.60, 450, 223.25)
 ];
 const oneWarning = openingRule(overlappingWarnings, 224);
-assert.equal(oneWarning.states[1], '次要線索', 'the earlier rise remains evidence, not a second warning');
-assert.match(oneWarning.messages[1], /224\.85.*222\.50.*第 3 條為主判讀/);
+assert.equal(oneWarning.states[1], '不適用', 'a first-candle decline excludes the first-up path');
+assert.match(oneWarning.messages[1], /首根未先漲/);
 assert.equal(oneWarning.states[2], '反彈受阻');
 assert.match(oneWarning.summary, /先跌後反彈受阻/);
 assert.equal(oneWarning.states.filter(state => ['跌破警示', '反彈受阻', '守住，觀察再攻', '溫和價量上行'].includes(state)).length, 1);
 renderPriceAction(oneWarning, null, true);
-assert.equal(element('pa-reversal-state').textContent, '次要線索');
+assert.equal(element('pa-reversal-state').textContent, '不適用');
 assert.equal(element('pa-weak-state').textContent, '反彈受阻');
 assert.equal(openingRule([...overlappingWarnings, sample('09:30', 225, 223, 226, 500, 224)], 224).summary,
     oneWarning.summary, 'post-09:30 candles cannot change the opening result');
@@ -542,4 +546,25 @@ renderPriceAction(openingRule([risingFirst], 100), reference({ bars: [], action:
 assert.equal(element('pa-second-state').textContent, '等待回落');
 assert.equal(element('reference-title').textContent, '跌破支撐');
 assert.match(element('reference-evidence').textContent, /縮量回調與趨勢延續.*支撐企穩與回調再續條件因此不成立/);
+const priorOpeningDates = ['2026-07-20', '2026-07-21', '2026-07-22', '2026-07-23', '2026-07-24'];
+const fiveDayOpeningPayload = { data: priorOpeningDates.flatMap(date =>
+    Array.from({ length: 6 }, (_, index) => ({
+        date: `${date}T09:${String(index * 5).padStart(2, '0')}:00+08:00`,
+        open: 100, high: 101, low: 99, close: 100, volume: 200
+    }))) };
+const fiveDayOpening = historicalHlBars(fiveDayOpeningPayload, day);
+assert.equal(fiveDayOpening.length, 30);
+assert.equal(context.MarketData.compareOpeningVolume(opening.map(item => ({ ...item, volume: 100 })),
+    fiveDayOpening, day).ratio, 0.5);
+const lowVolumeHold = heldThroughClose.map(item => ({ ...item, volume: 100 }));
+assert.equal(context.MarketData.compareOpeningVolume(lowVolumeHold, fiveDayOpening, day).ratio, 0.5);
+assert.equal(openingRule(lowVolumeHold, 100).states[0], '守住，觀察再攻',
+    'below-average same-time volume must not cancel a held opening price');
+assert.equal(context.MarketData.compareOpeningVolume(opening, fiveDayOpening.slice(0, -1), day).status,
+    'insufficient', 'one missing 09:25 historical candle invalidates the five-day baseline');
+setHlHistory({ key: `006208:${day}`, bars: fiveDayOpening, status: 'ready', attemptedAt: 0 });
+title(opening.map(item => ({ ...item, volume: 100 })), '09:31', 100);
+assert.match(element('opening-volume-context').textContent, /09:00–09:30.*600 張.*1,200 張，0\.50 倍/);
+assert.equal(element('pa-second-state').textContent, '不適用',
+    'the volume context does not change the four opening rule states');
 console.log('daytrade 30m playbook tests passed');

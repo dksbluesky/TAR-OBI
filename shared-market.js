@@ -1720,6 +1720,28 @@
             failedGapRecovery, breakdownFailedRetest, divergence };
     }
 
+    function compareOpeningVolume(opening, history, marketDate) {
+        const count = Math.min(Array.isArray(opening) ? opening.length : 0, 6);
+        if (!count) return { status: 'waiting' };
+        const days = new Map();
+        for (const bar of Array.isArray(history) ? history : []) {
+            if (!bar?.date || bar.date >= marketDate || bar.minute < 540 || bar.minute >= 810) continue;
+            if (!days.has(bar.date)) days.set(bar.date, new Map());
+            if (bar.minute < 570) days.get(bar.date).set(bar.minute, bar.volume);
+        }
+        const recent = [...days.keys()].sort().reverse().slice(0, 5);
+        const minutes = Array.from({ length: 6 }, (_, index) => 540 + index * 5);
+        const valid = recent.length === 5 && recent.every(date => minutes.every(minute =>
+            Number.isFinite(days.get(date).get(minute)) && days.get(date).get(minute) >= 0));
+        const currentValid = opening.slice(0, count).every(bar => Number.isFinite(bar.volume) && bar.volume >= 0);
+        if (!valid || !currentValid) return { status: 'insufficient' };
+        const baseline = recent.reduce((sum, date) => sum + minutes.slice(0, count).reduce((total, minute) =>
+            total + days.get(date).get(minute), 0), 0) / 5;
+        if (baseline <= 0) return { status: 'insufficient' };
+        const current = opening.slice(0, count).reduce((sum, bar) => sum + bar.volume, 0);
+        return { status: 'ready', current, baseline, ratio: current / baseline, count };
+    }
+
     // Opening observations use only the completed 09:00–09:25 candles supplied by the caller.
     // OR30 breakout decisions remain in analyzePriceAction and begin after 09:30.
     function analyzeOpeningRules(bars, openPrice) {
@@ -1744,7 +1766,7 @@
         const heldOpen = beganUp && pulledBack && latest.close >= openPrice
             && afterFirst.every(bar => bar.low >= openPrice);
         const lostOpen = beganUp && afterFirst.some(bar => bar.low < openPrice);
-        const firstRiseIndex = opening.findIndex(bar => bar.high > openPrice);
+        const firstRiseIndex = beganUp ? opening.findIndex(bar => bar.high > openPrice) : -1;
         const lossBar = firstRiseIndex >= 0
             ? opening.slice(firstRiseIndex + 1).find(bar => bar.close < openPrice) : null;
         const failedReclaimBar = beganDown ? afterFirst.find(bar =>
@@ -1766,7 +1788,7 @@
                 : beganUp ? `首根收 ${fmt(first.close)} 高於開盤；尚待回落測試。` : '首根未先漲，不能套用此情境。';
         states[1] = lossBar && latest.close < openPrice ? '跌破警示' : lossBar ? '曾跌破，已站回'
             : firstRiseIndex >= 0 ? '未出現' : '不適用';
-        messages[1] = lossBar
+        messages[1] = !beganUp ? '首根未先漲，不能套用此情境。' : lossBar
             ? `先前完成 K 高 ${fmt(opening[firstRiseIndex].high)} 高於開盤 ${fmt(openPrice)}；後續完成 K 收 ${fmt(lossBar.close)} 跌破；最新收 ${fmt(latest.close)}。`
             : firstRiseIndex >= 0 ? `已見完成 K 高點高於開盤 ${fmt(openPrice)}；尚無後續完成 K 收低於開盤。`
                 : `尚無完成 K 高點高於開盤 ${fmt(openPrice)}。`;
@@ -1991,6 +2013,7 @@
             roundToTick,
             calculateEntryAssessment,
             analyzePriceAction,
+            compareOpeningVolume,
             analyzeOpeningRules,
             analyzeReferencePattern,
             analyzePriceActionGuidance,

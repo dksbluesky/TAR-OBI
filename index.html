@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TAR-OBI 盤中儀表板</title>
-  <script src="./shared-market.js?v=price-action-guidance-20261204"></script>
+  <script src="./shared-market.js?v=opening-volume-20261208"></script>
   <script src="./candle-inspector.js?v=20261201"></script>
   <script src="./bridge-loader.js"></script>
   <script src="./cloud-bridge.js"></script>
@@ -87,6 +87,7 @@
         <div><dt>當根成交量</dt><dd id="opening-volume">—</dd><small id="opening-volume-relative">等待前根量</small></div>
       </dl></div>
     <div class="opening-levels" id="opening-range">暫定區間：等待開盤 K</div>
+    <div class="opening-levels" id="opening-volume-context">同時段累計量參考：等待首根完成 K。</div>
     <div class="opening-rules">
         <div class="opening-rule"><b>先漲後跌 · 守住開盤價</b><span id="opening-rule-1-state">待資料</span><small id="opening-rule-1-evidence">觀察回落是否守住開盤價與第二次上攻。</small></div>
         <div class="opening-rule"><b>先漲後跌 · 快速跌破開盤價</b><span id="opening-rule-2-state">待資料</span><small id="opening-rule-2-evidence">觀察偏多假設是否失效。</small></div>
@@ -223,7 +224,7 @@
                   : '四條規則尚無已確認的完整情境。';
     return prices.join('；') + '。' + state;
   }
-  function renderOpening(quote, today, session) {
+  function renderOpening(quote, today, session, history = []) {
     const start = Date.parse(quote.date + 'T09:00:00+08:00');
     const prefix = [];
     for (let i = 0; i < 6; i++) {
@@ -256,6 +257,14 @@
     $('opening-average').textContent = latest ? format(latest.average) : '—';
     $('opening-volume').textContent = latest ? Math.round(latest.volume).toLocaleString('en-US') + ' 張' : '—';
     $('opening-volume-relative').textContent = prior?.volume > 0 ? '前根 ' + (latest.volume / prior.volume).toFixed(2) + ' 倍' : '等待前根量';
+    const volume = MarketData.compareOpeningVolume(observed, history, quote.date);
+    $('opening-volume-context').textContent = volume.status === 'ready'
+      ? '同時段累計量參考（09:00–' + timeLabel(latest.start + 300000) + '）：今日 '
+        + Math.round(volume.current).toLocaleString('en-US') + ' 張／前五交易日同時段均量（5日 MA） '
+        + Math.round(volume.baseline).toLocaleString('en-US') + ' 張，'
+        + volume.ratio.toFixed(2) + ' 倍；僅供觀察，不改變四規則判讀。'
+      : volume.status === 'waiting' ? '同時段累計量參考：等待首根完成 K。'
+        : '同時段累計量參考：前五交易日完整開盤 K 或當日量能不足，無法比較；不改變四規則判讀。';
     $('opening-range').textContent = latest ? (count === 6 ? 'OR30' : '暫定區間') + '：高 ' + format(high) + '／低 ' + format(low)
       + ' · 最新收盤較開盤 ' + (latest.close >= openPrice ? '+' : '') + format(latest.close - openPrice) : '暫定區間：等待開盤 K';
     $('opening-next').textContent = openingEvidence(rules, latest, openPrice);
@@ -378,7 +387,7 @@
     const action = MarketData.analyzePriceAction({ candles: candlePayload, quote, vwap, now });
     snapshot = { quote, today, history, asOf, vwap, orHigh, orLow, session };
     $('opening-replay').value = 'current';
-    const openingView = renderOpening(quote, today, session);
+    const openingView = renderOpening(quote, today, session, history);
     snapshot.openingHigh = openingView.high;
     snapshot.openingLow = openingView.low;
     $('heading').textContent = quote.symbol + (quote.name ? ' · ' + quote.name : '') + ' · 今日盤中總覽';
@@ -443,6 +452,7 @@
       historyCache = { symbol, date: marketDate, payload, loading: false, retryAfter: 0 };
       if (snapshot?.quote?.date === marketDate && snapshot.quote.symbol === symbol) {
         snapshot.history = barsFrom(payload).filter(bar => bar.date < marketDate);
+        renderOpening(snapshot.quote, snapshot.today, snapshot.session, snapshot.history);
         renderChart();
         setStatus(symbol + ' · 已取得 Fugle ' + marketDate + ' 行情；前日 K 已載入。', 'ok');
       }
@@ -561,7 +571,7 @@
     const symbol = $('symbol').value.trim().toUpperCase();
     if (/^[A-Z0-9]+$/.test(symbol)) localStorage.setItem('fugle_symbol', symbol);
   }));
-  $('opening-replay').addEventListener('change', () => { if (snapshot) renderOpening(snapshot.quote, snapshot.today, snapshot.session); });
+  $('opening-replay').addEventListener('change', () => { if (snapshot) renderOpening(snapshot.quote, snapshot.today, snapshot.session, snapshot.history); });
   document.querySelectorAll('[data-tf]').forEach(button => button.addEventListener('click', () => { selected = Number(button.dataset.tf); renderChart(); }));
   window.addEventListener('resize', () => { if (snapshot) renderChart(); });
   const requestedSymbol = new URLSearchParams(location.search).get('symbol');

@@ -148,7 +148,7 @@ async function until(predicate) {
             `${period}-minute trend uses only completed candles`);
     }
     dashboard.renderOpening({ date: day, openPrice: 101 }, bars.slice(0, 6).map((item, index) =>
-        ({ ...item, close: index === 5 ? 99.5 : 100 })), 'live');
+        ({ ...item, close: index === 0 ? 100.5 : index === 5 ? 99.5 : 100 })), 'live');
     assert.equal(dashboard.element('opening-open').textContent, '100.00');
     assert.equal(dashboard.element('opening-rule-2-state').textContent, '跌破警示');
     assert.match(dashboard.element('opening-next').textContent, /最新完成 K 收於開盤價下方/);
@@ -165,12 +165,45 @@ async function until(predicate) {
         volume: 500, average: close
     }));
     dashboard.renderOpening({ date: day, openPrice: 224 }, overlappingOpening, 'live');
-    assert.equal(dashboard.element('opening-rule-2-state').textContent, '次要線索');
+    assert.equal(dashboard.element('opening-rule-2-state').textContent, '不適用');
     assert.equal(dashboard.element('opening-rule-3-state').textContent, '反彈受阻');
     assert.match(dashboard.element('opening-read').textContent, /先跌後反彈受阻/);
     assert.match(dashboard.element('opening-next').textContent, /第三條已出現/);
     assert.equal(dashboard.element('opening-rule-2-state').parentElement.dataset.tone, 'neutral');
     assert.equal(dashboard.element('opening-rule-3-state').parentElement.dataset.tone, 'alert');
+    const regainedOpening = [
+        [203.70, 204.00, 203.50, 203.60],
+        [203.60, 203.65, 202.90, 203.55],
+        [203.55, 203.65, 203.30, 203.45],
+        [203.45, 203.60, 203.20, 203.50],
+        [203.50, 203.68, 203.40, 203.60],
+        [203.60, 205.65, 203.60, 204.80]
+    ].map(([open, high, low, close], index) => ({
+        start: Date.parse(`${day}T09:00:00+08:00`) + index * 300000,
+        date: day, minute: 540 + index * 5, open, high, low, close,
+        volume: 100, average: close
+    }));
+    dashboard.renderOpening({ date: day, openPrice: 203.70 }, regainedOpening, 'live');
+    assert.equal(dashboard.element('opening-rule-2-state').textContent, '不適用');
+    assert.equal(dashboard.element('opening-rule-3-state').textContent, '反彈已站回，未出現');
+    assert.match(dashboard.element('opening-read').textContent, /先跌後反彈站回開盤價/);
+    assert.match(dashboard.element('opening-next').textContent, /第三條未出現/);
+    const volumeHistory = ['2026-11-11', '2026-11-12', '2026-11-13', '2026-11-16', '2026-11-17']
+        .flatMap(date => Array.from({ length: 6 }, (_, index) => ({ date, minute: 540 + index * 5, volume: 200 })));
+    const openingSummary = dashboard.element('opening-read').textContent;
+    dashboard.renderOpening({ date: day, openPrice: 203.70 }, regainedOpening, 'live', volumeHistory);
+    assert.match(dashboard.element('opening-volume-context').textContent, /09:00–09:30.*600 張.*1,200 張，0\.50 倍/);
+    assert.equal(dashboard.element('opening-read').textContent, openingSummary,
+        'below-average volume does not replace the opening price assessment');
+    dashboard.element('opening-replay').value = '2';
+    dashboard.renderOpening({ date: day, openPrice: 203.70 }, regainedOpening, 'live', volumeHistory);
+    assert.match(dashboard.element('opening-volume-context').textContent, /09:00–09:10.*200 張.*400 張，0\.50 倍/,
+        'replay compares the same elapsed opening minutes');
+    dashboard.element('opening-replay').value = 'current';
+    dashboard.renderOpening({ date: day, openPrice: 203.70 }, regainedOpening, 'live', volumeHistory.slice(0, -1));
+    assert.match(dashboard.element('opening-volume-context').textContent, /無法比較/,
+        'a missing historical opening candle cannot be silently skipped');
+    assert.equal(dashboard.element('opening-rule-3-state').textContent, '反彈已站回，未出現');
     assert.equal(dashboard.element('symbol').value, '006208');
     assert.match(dashboard.html, /id="settings-api-key"/);
     assert.match(dashboard.html, /id="zone-sync"[^>]*>[^<]*同步 Active Zone<\/button><button id="settings-toggle"/);
