@@ -168,7 +168,7 @@ async function until(predicate) {
     assert.equal(dashboard.element('opening-rule-2-state').textContent, '不適用');
     assert.equal(dashboard.element('opening-rule-3-state').textContent, '反彈受阻');
     assert.match(dashboard.element('opening-read').textContent, /先跌後反彈受阻/);
-    assert.match(dashboard.element('opening-next').textContent, /第三條已出現/);
+    assert.match(dashboard.element('opening-next').textContent, /反彈曾觸及開盤價，卻收於其下/);
     assert.equal(dashboard.element('opening-rule-2-state').parentElement.dataset.tone, 'neutral');
     assert.equal(dashboard.element('opening-rule-3-state').parentElement.dataset.tone, 'alert');
     const regainedOpening = [
@@ -185,10 +185,10 @@ async function until(predicate) {
     }));
     dashboard.renderOpening({ date: day, openPrice: 203.70 }, regainedOpening, 'live');
     assert.equal(dashboard.element('opening-rule-2-state').textContent, '不適用');
-    assert.equal(dashboard.element('opening-rule-3-state').textContent, '未觸發：反彈已站回開盤價');
-    assert.match(dashboard.element('opening-rule-3-evidence').textContent, /09:30 完成 K 收 204\.80，高於開盤價 203\.70.*未發生「反彈過不了開盤價」/);
-    assert.match(dashboard.element('opening-read').textContent, /先跌後反彈站回開盤價/);
-    assert.match(dashboard.element('opening-next').textContent, /第三條未觸發.*09:30 完成 K 收 204\.80.*開盤價 203\.70.*不屬於反彈受阻/);
+    assert.equal(dashboard.element('opening-rule-3-state').textContent, '反彈已站回開盤價');
+    assert.match(dashboard.element('opening-rule-3-evidence').textContent, /09:30 完成 K 收 204\.80，高於開盤價 203\.70.*反彈已站回/);
+    assert.equal(dashboard.element('opening-read').textContent, '先跌後反彈，已站回開盤價');
+    assert.match(dashboard.element('opening-next').textContent, /09:30 完成 K 收 204\.80.*開盤價 203\.70.*反彈已站回/);
     const volumeHistory = ['2026-11-11', '2026-11-12', '2026-11-13', '2026-11-16', '2026-11-17']
         .flatMap(date => Array.from({ length: 6 }, (_, index) => ({ date, minute: 540 + index * 5, volume: 200 })));
     const openingSummary = dashboard.element('opening-read').textContent;
@@ -204,7 +204,7 @@ async function until(predicate) {
     dashboard.renderOpening({ date: day, openPrice: 203.70 }, regainedOpening, 'live', volumeHistory.slice(0, -1));
     assert.match(dashboard.element('opening-volume-context').textContent, /無法比較/,
         'a missing historical opening candle cannot be silently skipped');
-    assert.equal(dashboard.element('opening-rule-3-state').textContent, '未觸發：反彈已站回開盤價');
+    assert.equal(dashboard.element('opening-rule-3-state').textContent, '反彈已站回開盤價');
     assert.equal(dashboard.element('symbol').value, '006208');
     assert.match(dashboard.html, /id="settings-api-key"/);
     assert.match(dashboard.html, /id="zone-sync"[^>]*>[^<]*同步 Active Zone<\/button><button id="settings-toggle"/);
@@ -333,9 +333,9 @@ async function until(predicate) {
             `current quote ${current} and OR30 position must describe the same render`);
         assert.match(positionPage.element('overall-message').textContent, new RegExp(expected));
         if (current === 221.60) {
-            assert.equal(positionPage.element('opening-rule-3-state').textContent, '未觸發：反彈已站回開盤價');
-            assert.match(positionPage.element('opening-rule-3-evidence').textContent, /220\.55.*219\.25.*未發生/);
-            assert.match(positionPage.element('opening-next').textContent, /第三條未觸發.*220\.55.*219\.25.*不屬於反彈受阻/);
+            assert.equal(positionPage.element('opening-rule-3-state').textContent, '反彈已站回開盤價');
+            assert.match(positionPage.element('opening-rule-3-evidence').textContent, /220\.55.*219\.25.*反彈已站回/);
+            assert.match(positionPage.element('opening-next').textContent, /220\.55.*219\.25.*反彈已站回/);
             assert.match(positionPage.element('opening-progress-text').textContent, /6\/6/);
             assert.match(positionPage.element('opening-progress-text').textContent, /截至 09:30/);
             assert.match(positionPage.element('structure-message').textContent, /現價高於 OR30 上緣 220\.55.*尚待完成 K 確認/);

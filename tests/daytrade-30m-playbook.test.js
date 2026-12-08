@@ -362,7 +362,7 @@ assert.equal(lostHold.states[0], '次要線索',
     'the broken hold remains evidence without becoming a second warning');
 assert.equal(lostHold.states[1], '跌破警示');
 assert.equal(lostHold.states[2], '不適用', 'a first-candle rise excludes the first-down path');
-assert.match(lostHold.messages[0], /回落曾低於開盤 100\.00.*第 2 條為主判讀/);
+assert.match(lostHold.messages[0], /回落曾低於開盤 100\.00.*開盤判讀以主要價格情境為準/);
 assert.equal(openingRule([risingFirst, sample('09:05', 99.8, 99.6, 100.3, 600, 100)], 100).states[1],
     '跌破警示');
 const finalCandleLoss = [
@@ -453,11 +453,11 @@ const regainedOpening = [
 assert.equal(openingRule(regainedOpening.slice(0, 5), 219.25).states[2], '等待反彈',
     'the earlier opening replay must not see the final completed candle');
 const regainedRule = openingRule(regainedOpening, 219.25);
-assert.equal(regainedRule.states[2], '未觸發：反彈已站回開盤價');
-assert.match(regainedRule.messages[2], /09:30 完成 K 收 220\.55，高於開盤價 219\.25.*未發生「反彈過不了開盤價」/);
-assert.match(regainedRule.summary, /站回開盤價，第三條未觸發/);
+assert.equal(regainedRule.states[2], '反彈已站回開盤價');
+assert.match(regainedRule.messages[2], /09:30 完成 K 收 220\.55，高於開盤價 219\.25.*反彈已站回/);
+assert.equal(regainedRule.summary, '先跌後反彈，已站回開盤價');
 assert.equal(openingRule([...regainedOpening, sample('09:30', 218.50, 218.30, 220.60, 500, 219.50)], 219.25).states[2],
-    '未觸發：反彈已站回開盤價', 'opening rules ignore all post-09:30 candles');
+    '反彈已站回開盤價', 'opening rules ignore all post-09:30 candles');
 assert.equal(openingRule([sample('09:00', 100, 99.9, 100.1, 450, 99.9),
     sample('09:05', 100, 99.9, 100.1, 450, 99.9),
     sample('09:10', 100, 99.9, 100.1, 450, 99.9),
