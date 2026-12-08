@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TAR-OBI 盤中儀表板</title>
-  <script src="./shared-market.js?v=opening-volume-20261208"></script>
+  <script src="./shared-market.js?v=opening-rule3-wording-20261208"></script>
   <script src="./candle-inspector.js?v=20261201"></script>
   <script src="./bridge-loader.js"></script>
   <script src="./cloud-bridge.js"></script>
@@ -217,7 +217,7 @@
       : rules.states[2] === '反彈受阻' ? '第三條已出現：反彈曾觸及開盤價並收於其下。'
         : rules.states[1] === '曾跌破，已站回' ? '第二條曾出現，之後已站回開盤價。'
           : rules.states[2] === '曾受阻，已站回' ? '第三條曾出現，之後已站回開盤價。'
-            : rules.states[2] === '反彈已站回，未出現' ? '第三條未出現：反彈完成 K 已收在開盤價上方。'
+            : rules.states[2] === '未觸發：反彈已站回開盤價' ? '第三條未觸發：' + (rules.count === 6 ? '09:30' : '最新') + ' 完成 K 收 ' + format(latest.close) + '，高於開盤價 ' + format(openPrice) + '，不屬於反彈受阻。'
             : rules.states[0] === '守住，觀察再攻' ? '第一條的回落守價條件已出現。'
               : rules.states[3] === '溫和價量上行' ? '第四條的緩升、均價與量能條件已出現。'
                 : rules.states[2] === '等待反彈' ? '第三條未觸發：首根後尚無反彈 K 觸及開盤價並收於其下。'
