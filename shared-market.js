@@ -1797,7 +1797,7 @@
                 : beganDown ? '等待反彈' : '不適用';
         const latestCompletion = count === 6 ? '09:30 完成 K' : '最新完成 K';
         messages[2] = failedReclaimBar ? `反彈曾觸及開盤 ${fmt(openPrice)} 卻收於下方；最新收 ${fmt(latest.close)}。`
-            : states[2] === '反彈已站回開盤價' ? `${latestCompletion} 收 ${fmt(latest.close)}，高於開盤價 ${fmt(openPrice)}；反彈已站回。`
+            : states[2] === '反彈已站回開盤價' ? `${latestCompletion} 收 ${fmt(latest.close)}，高於開盤價 ${fmt(openPrice)}；未發生「反彈過不了開盤價」。`
                 : beganDown ? `首根收 ${fmt(first.close)} 低於開盤；尚待反彈測試。` : '首根未先跌，不能套用此情境。';
         states[3] = gentleRise ? '溫和價量上行' : lastThree.length < 3 || lastThree.some(bar => !Number.isFinite(bar.average)) ? '資料不足' : '未符合';
         messages[3] = gentleRise ? `最新收 ${fmt(latest.close)} 高於開盤 ${fmt(openPrice)}；近三根收盤緩升，均高於各自當根均價；最新量為前根 ${volumeRatio.toFixed(2)} 倍。`
@@ -1812,7 +1812,7 @@
             states.forEach((state, index) => {
                 if (index === primaryRule || !activeStates.includes(state)) return;
                 states[index] = '次要線索';
-                messages[index] += ' 此處保留價位證據；開盤判讀以主要價格情境為準。';
+                messages[index] += ` 此條保留價位證據，本次以第 ${primaryRule + 1} 條為主判讀。`;
             });
         }
         const summary = states[1] === '跌破警示' ? '先漲後失守開盤價，偏多假設受損'
@@ -1820,7 +1820,7 @@
                 : gentleRise ? '緩升且價量配合，等待延續確認'
                     : heldOpen ? '回落守住開盤價，觀察第二次上攻'
                         : beganUp ? '首根偏強，等待回落測試'
-                            : states[2] === '反彈已站回開盤價' ? '先跌後反彈，已站回開盤價'
+                            : states[2] === '反彈已站回開盤價' ? '先跌後反彈站回開盤價'
                                 : beganDown ? '首根偏弱，等待反彈測試' : '首根方向尚未明確';
         return { count, high, low, latest, summary, states, messages };
     }
