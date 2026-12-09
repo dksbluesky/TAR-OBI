@@ -1783,9 +1783,10 @@
         const fmt = value => Number(value).toFixed(2);
         states[0] = heldOpen ? '守住，觀察再攻' : lostOpen ? latest.close >= openPrice ? '曾失守，已站回'
             : '開盤價已失守' : beganUp ? '等待回落' : '不適用';
-        messages[0] = heldOpen ? `回落低點 ${fmt(pullbackLow)} 未破開盤 ${fmt(openPrice)}；觀察下一次上攻。`
-            : lostOpen ? `回落曾低於開盤 ${fmt(openPrice)}；最新收 ${fmt(latest.close)}，不能判作全程守住。`
-                : beganUp ? `首根收 ${fmt(first.close)} 高於開盤；尚待回落測試。` : '首根未先漲，不能套用此情境。';
+        messages[0] = heldOpen ? `首根之後回檔低點 ${fmt(pullbackLow)} 未低於開盤 ${fmt(openPrice)}；觀察下一次上攻。`
+            : lostOpen ? `首根之後回檔曾低於開盤 ${fmt(openPrice)}；最新收 ${fmt(latest.close)}，後續回檔未能全程守住。`
+                : beganUp ? `首根收 ${fmt(first.close)} 高於開盤；尚待後續回檔測試。` : '首根未收漲，不能套用此情境。';
+        messages[0] += ` 首根低點 ${fmt(first.low)} ${first.low < openPrice ? '曾低於' : '未低於'}開盤價 ${fmt(openPrice)}。`;
         states[1] = lossBar && latest.close < openPrice ? '跌破警示' : lossBar ? '曾跌破，已站回'
             : firstRiseIndex >= 0 ? '未出現' : '不適用';
         messages[1] = !beganUp ? '首根未先漲，不能套用此情境。' : lossBar
@@ -1818,7 +1819,7 @@
         const summary = states[1] === '跌破警示' ? '先漲後失守開盤價，偏多假設受損'
             : states[2] === '反彈受阻' ? '先跌後反彈受阻，短線偏弱'
                 : gentleRise ? '緩升且價量配合，等待延續確認'
-                    : heldOpen ? '回落守住開盤價，觀察第二次上攻'
+                    : heldOpen ? '首根收漲、後續回檔守住開盤價，觀察第二次上攻'
                         : beganUp ? '首根偏強，等待回落測試'
                             : states[2] === '反彈已站回開盤價' ? '先跌後反彈站回開盤價'
                                 : beganDown ? '首根偏弱，等待反彈測試' : '首根方向尚未明確';

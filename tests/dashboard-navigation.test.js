@@ -116,9 +116,10 @@ function page(file, search = '', hash = '') {
     vm.runInContext(fs.readFileSync(path.join(root, 'repo-zone-link.js'), 'utf8'), context);
     const html = fs.readFileSync(path.join(root, file), 'utf8');
     const scripts = [...html.matchAll(/<script>\s*([\s\S]*?)<\/script>/g)].map(match => match[1]);
-    vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, 'window.dashboardTest = { aggregate, renderOpening }; })();'), context);
+    vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, 'window.dashboardTest = { aggregate, drawChart, renderOpening }; })();'), context);
     return { html, context, element, intervals, windowEvents, documentEvents,
         get reloads() { return reloads; }, aggregate: context.dashboardTest?.aggregate,
+        drawChart: context.dashboardTest?.drawChart,
         renderOpening: context.dashboardTest?.renderOpening };
 }
 function emit(target, type) {
@@ -147,11 +148,25 @@ async function until(predicate) {
         assert.equal(groups.filter(group => group.complete && !group.sessionShort).length, complete,
             `${period}-minute trend uses only completed candles`);
     }
+    const colorBars = bars.slice(0, 3).map((item, index) => ({ ...item, complete: true,
+        open: index === 1 ? 101 : 100, close: index === 0 ? 101 : index === 1 ? 100 : 100 }));
+    dashboard.drawChart(colorBars, new Map(), [], null, 100, null, null, 5, null);
+    assert.match(dashboard.element('chart').innerHTML, /fill="#cb4f4f"/, 'a rising candle is red');
+    assert.match(dashboard.element('chart').innerHTML, /fill="#149965"/, 'a falling candle is green');
+    assert.match(dashboard.element('chart').innerHTML, /fill="#94a3b8"/, 'an unchanged candle is gray');
     dashboard.renderOpening({ date: day, openPrice: 101 }, bars.slice(0, 6).map((item, index) =>
         ({ ...item, close: index === 0 ? 100.5 : index === 5 ? 99.5 : 100 })), 'live');
     assert.equal(dashboard.element('opening-open').textContent, '100.00');
     assert.equal(dashboard.element('opening-rule-2-state').textContent, '跌破警示');
     assert.match(dashboard.element('opening-next').textContent, /最新完成 K 收於開盤價下方/);
+    const firstDippedOpening = [
+        { ...bars[0], open: 100, low: 99.9, close: 100.5 },
+        { ...bars[1], open: 100.5, low: 100, close: 100.2 }
+    ];
+    dashboard.renderOpening({ date: day, openPrice: 100 }, firstDippedOpening, 'live');
+    assert.match(dashboard.html, /首根收漲，後續回檔守住開盤價/);
+    assert.equal(dashboard.element('opening-rule-1-state').textContent, '後續回檔守住，觀察再攻');
+    assert.match(dashboard.element('opening-rule-1-evidence').textContent, /首根低點 99\.90 曾低於開盤價 100\.00/);
     const overlappingOpening = [
         [224.00, 224.85, 223.60, 223.80],
         [223.80, 224.10, 222.40, 222.50],

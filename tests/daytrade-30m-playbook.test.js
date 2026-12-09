@@ -356,13 +356,29 @@ const heldThroughClose = [risingFirst, sample('09:05', 100.3, 100, 100.6, 450, 1
     sample('09:20', 100.4, 100, 100.6, 420, 100.3),
     sample('09:25', 100.2, 100, 100.5, 410, 100.1)];
 assert.equal(openingRule(heldThroughClose, 100).states[0], '守住，觀察再攻');
+assert.match(openingRule(heldThroughClose, 100).messages[0], /首根低點 100\.00 未低於開盤價 100\.00/);
+const firstDipped = [{ ...heldThroughClose[0], low: 99.9 }, ...heldThroughClose.slice(1)];
+assert.equal(openingRule(firstDipped, 100).states[0], '守住，觀察再攻',
+    'the existing rule judges only the pullback after the first completed candle');
+assert.match(openingRule(firstDipped, 100).messages[0],
+    /首根之後回檔低點 100\.00 未低於開盤 100\.00.*首根低點 99\.90 曾低於開盤價 100\.00/);
+assert.match(openingRule(firstDipped, 100).summary, /首根收漲、後續回檔守住開盤價/);
+const firstDippedBars = firstDipped.map((item, index) => ({
+    date: new Date(item.start).toISOString(), open: index ? firstDipped[index - 1].close : 100,
+    high: item.high, low: item.low, close: item.close, volume: item.volume, average: item.average
+}));
+title(firstDippedBars, '09:31', 100.2);
+assert.equal(element('pa-second-state').textContent, '後續回檔守住，觀察再攻');
+assert.match(element('pa-second-evidence').textContent, /首根低點 99\.90 曾低於開盤價 100\.00/);
+assert.match(element('structure-reason').textContent, /後續已完成 K 未跌破首根低點 99\.90/);
+assert.match(element('report-evidence').innerHTML, /後續已完成 K 尚未跌破首根低點 99\.90/);
 const lostHold = openingRule([...heldThroughClose.slice(0, 5),
     sample('09:25', 99.8, 99.7, 100.5, 410, 99.9)], 100);
 assert.equal(lostHold.states[0], '次要線索',
     'the broken hold remains evidence without becoming a second warning');
 assert.equal(lostHold.states[1], '跌破警示');
 assert.equal(lostHold.states[2], '不適用', 'a first-candle rise excludes the first-down path');
-assert.match(lostHold.messages[0], /回落曾低於開盤 100\.00.*第 2 條為主判讀/);
+assert.match(lostHold.messages[0], /首根之後回檔曾低於開盤 100\.00.*第 2 條為主判讀/);
 assert.equal(openingRule([risingFirst, sample('09:05', 99.8, 99.6, 100.3, 600, 100)], 100).states[1],
     '跌破警示');
 const finalCandleLoss = [
@@ -525,6 +541,15 @@ const hlLabels = bars => context.MarketData.calculateHlSignals([...warmup, ...ba
 assert.equal(hlLabels(hBars.slice(0, 2)), '', 'unfinished recovery is not labeled');
 assert.equal(hlLabels(hBars), 'H1,H2');
 assert.equal(hlLabels(lBars), 'L1,L2');
+const colorBars = [
+    { start: at('09:00'), open: 100, high: 101.2, low: 99.8, close: 101, volume: 100 },
+    { start: at('09:05'), open: 101, high: 101.1, low: 99.8, close: 100, volume: 100 },
+    { start: at('09:10'), open: 100, high: 100.2, low: 99.8, close: 100, volume: 100 }
+];
+renderStructureChart(colorBars, 100, { high: 101.2, low: 99.8 }, null, null, 100, true, '006208', day);
+assert.match(element('structure-chart').innerHTML, /fill="#dc2626"/, 'a rising candle is red');
+assert.match(element('structure-chart').innerHTML, /fill="#059669"/, 'a falling candle is green');
+assert.match(element('structure-chart').innerHTML, /fill="#94a3b8"/, 'an unchanged candle is gray');
 setHlHistory({ key: `006208:${day}`, bars: warmup, status: 'ready', attemptedAt: 0 });
 renderStructureChart(hBars, 100, { high: 102, low: 100.1 }, null, null, 101.3, true, '006208', day);
 assert.match(element('structure-chart').innerHTML, /data-hl="H1"/);

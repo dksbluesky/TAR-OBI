@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TAR-OBI 盤中儀表板</title>
-  <script src="./shared-market.js?v=opening-rebound-label-20261208"></script>
+  <script src="./shared-market.js?v=opening-rule-evidence-20261209"></script>
   <script src="./candle-inspector.js?v=20261201"></script>
   <script src="./bridge-loader.js"></script>
   <script src="./cloud-bridge.js"></script>
@@ -89,7 +89,7 @@
     <div class="opening-levels" id="opening-range">暫定區間：等待開盤 K</div>
     <div class="opening-levels" id="opening-volume-context">同時段累計量參考：等待首根完成 K。</div>
     <div class="opening-rules">
-        <div class="opening-rule"><b>先漲後跌 · 守住開盤價</b><span id="opening-rule-1-state">待資料</span><small id="opening-rule-1-evidence">觀察回落是否守住開盤價與第二次上攻。</small></div>
+        <div class="opening-rule"><b>首根收漲，後續回檔守住開盤價</b><span id="opening-rule-1-state">待資料</span><small id="opening-rule-1-evidence">觀察首根之後的回檔是否守住開盤價，並核對首根低點。</small></div>
         <div class="opening-rule"><b>先漲後跌 · 快速跌破開盤價</b><span id="opening-rule-2-state">待資料</span><small id="opening-rule-2-evidence">觀察偏多假設是否失效。</small></div>
         <div class="opening-rule"><b>先跌後反彈 · 過不了開盤價</b><span id="opening-rule-3-state">待資料</span><small id="opening-rule-3-evidence">觀察反彈能否站回開盤價。</small></div>
         <div class="opening-rule"><b>小幅拉升 · 均價上方 · 溫和放量</b><span id="opening-rule-4-state">待資料</span><small id="opening-rule-4-evidence">使用每根 K 當時的均價與量能。</small></div>
@@ -218,7 +218,7 @@
         : rules.states[1] === '曾跌破，已站回' ? '第二條曾出現，之後已站回開盤價。'
           : rules.states[2] === '曾受阻，已站回' ? '第三條曾出現，之後已站回開盤價。'
             : rules.states[2] === '反彈已站回開盤價' ? (rules.count === 6 ? '09:30' : '最新') + ' 完成 K 收 ' + format(latest.close) + '，高於開盤價 ' + format(openPrice) + '，不屬於反彈受阻。'
-            : rules.states[0] === '守住，觀察再攻' ? '第一條的回落守價條件已出現。'
+            : rules.states[0] === '守住，觀察再攻' ? '第一條的首根後回檔守價條件已出現；首根低點另見規則證據。'
               : rules.states[3] === '溫和價量上行' ? '第四條的緩升、均價與量能條件已出現。'
                 : rules.states[2] === '等待反彈' ? '首根後尚無反彈 K 觸及開盤價並收於其下。'
                   : '四條規則尚無已確認的完整情境。';
@@ -271,7 +271,8 @@
     $('opening-progress-text').textContent = (latest ? '截至 ' + timeLabel(latest.start + 300000) + ' · ' : '')
       + count + '/6' + (select.value === 'current' ? '' : ' · 回看') + (session === 'live' ? '' : ' · 非即時');
     for (let i = 0; i < 4; i++) {
-      $('opening-rule-' + (i + 1) + '-state').textContent = rules.states[i];
+      $('opening-rule-' + (i + 1) + '-state').textContent = i === 0 && rules.states[i] === '守住，觀察再攻'
+        ? '後續回檔守住，觀察再攻' : rules.states[i];
       $('opening-rule-' + (i + 1) + '-evidence').textContent = rules.messages[i];
       const tone = ['跌破警示', '反彈受阻', '開盤價已失守'].includes(rules.states[i]) ? 'alert'
         : ['守住，觀察再攻', '溫和價量上行'].includes(rules.states[i]) ? 'positive' : 'neutral';
@@ -315,7 +316,7 @@
     if (Number.isFinite(vwap)) html += '<line x1="' + left + '" y1="' + y(vwap) + '" x2="' + right + '" y2="' + y(vwap) + '" stroke="#db9030" stroke-dasharray="6 4"/>';
     if (Number.isFinite(currentPrice)) html += '<line x1="' + left + '" y1="' + y(currentPrice) + '" x2="' + right + '" y2="' + y(currentPrice) + '" stroke="#0284c7" stroke-dasharray="2 3"/><text x="' + (right + 5) + '" y="' + (y(currentPrice) + 4) + '" font-size="11" font-weight="700" fill="#0284c7">現價 ' + format(currentPrice) + '</text>';
     const maxVolume = Math.max(...bars.map(b => b.volume), 1);
-    bars.forEach((b, i) => { const color = b.close >= b.open ? '#149965' : '#cb4f4f', xx = x(i), y1 = y(b.high), y2 = y(b.low), bt = Math.min(y(b.open), y(b.close)), bh = Math.max(2, Math.abs(y(b.open) - y(b.close))), volH = b.volume / maxVolume * 52; html += '<line x1="' + xx + '" y1="' + y1 + '" x2="' + xx + '" y2="' + y2 + '" stroke="' + color + '"' + (b.complete ? '' : ' stroke-dasharray="3 2"') + '/><rect x="' + (xx - body / 2) + '" y="' + bt + '" width="' + body + '" height="' + bh + '" fill="' + (b.complete ? color : 'none') + '" stroke="' + color + '"/><rect x="' + (xx - body / 2) + '" y="' + (296 - volH) + '" width="' + body + '" height="' + volH + '" fill="' + color + '" opacity=".55"/>'; });
+    bars.forEach((b, i) => { const color = b.close > b.open ? '#cb4f4f' : b.close < b.open ? '#149965' : '#94a3b8', xx = x(i), y1 = y(b.high), y2 = y(b.low), bt = Math.min(y(b.open), y(b.close)), bh = Math.max(2, Math.abs(y(b.open) - y(b.close))), volH = b.volume / maxVolume * 52; html += '<line x1="' + xx + '" y1="' + y1 + '" x2="' + xx + '" y2="' + y2 + '" stroke="' + color + '"' + (b.complete ? '' : ' stroke-dasharray="3 2"') + '/><rect x="' + (xx - body / 2) + '" y="' + bt + '" width="' + body + '" height="' + bh + '" fill="' + (b.complete ? color : 'none') + '" stroke="' + color + '"/><rect x="' + (xx - body / 2) + '" y="' + (296 - volH) + '" width="' + body + '" height="' + volH + '" fill="' + color + '" opacity=".55"/>'; });
     const emaPoints = bars.map((b, i) => Number.isFinite(emaValues.get(b.start)) ? x(i) + ',' + y(emaValues.get(b.start)) : null).filter(Boolean);
     if (emaPoints.length > 1) html += '<polyline fill="none" stroke="#2763d6" stroke-width="2" points="' + emaPoints.join(' ') + '"/>';
     const averagePoints = bars.map((b, i) => Number.isFinite(b.average) ? x(i) + ',' + y(b.average) : null).filter(Boolean);
@@ -361,7 +362,7 @@
     const nextStep = last && recentEnough && missingNext.length
       ? '下一步條件：無法判定（缺少：' + missingNext.join('、') + '）。' : pattern.pending;
     $('pattern-title').textContent = pattern.title; $('pattern-evidence').textContent = pattern.evidence; $('pattern-pending').textContent = nextStep;
-    $('chart-note').textContent = '今日 ' + selected + ' 分 K ' + chartBars.length + ' 根（' + (chartBars.some(b => !b.complete) ? '含形成中 K' : '均已完成') + '）' + (selected === 5 ? '' : '；由 5 分 K 合成') + '；EMA20 與 H/L 使用 ' + (history.length ? '前日已完成 K 預熱' : '今日可用 K，歷史資料未取得') + '。' + (chartBars.some(b => b.sessionShort) ? '尾盤不足 ' + selected + ' 分的 K 會顯示，但不參與趨勢及 EMA20/H/L 判讀。' : '') + '藍線 EMA20、紫線逐根均價、橘線目前 VWAP、深灰開盤、淺灰' + (Number.isFinite(orHigh) ? ' OR30' : '暫定區間') + '高低' + (Number.isFinite(currentPrice) ? '、天藍虛線現價' : '') + '。';
+    $('chart-note').textContent = '今日 ' + selected + ' 分 K ' + chartBars.length + ' 根（' + (chartBars.some(b => !b.complete) ? '含形成中 K' : '均已完成') + '）' + (selected === 5 ? '' : '；由 5 分 K 合成') + '；EMA20 與 H/L 使用 ' + (history.length ? '前日已完成 K 預熱' : '今日可用 K，歷史資料未取得') + '。' + (chartBars.some(b => b.sessionShort) ? '尾盤不足 ' + selected + ' 分的 K 會顯示，但不參與趨勢及 EMA20/H/L 判讀。' : '') + '紅漲、綠跌、灰平；藍線 EMA20、紫線逐根均價、橘線目前 VWAP、深灰開盤、淺灰' + (Number.isFinite(orHigh) ? ' OR30' : '暫定區間') + '高低' + (Number.isFinite(currentPrice) ? '、天藍虛線現價' : '') + '。';
     document.querySelectorAll('[data-tf]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.tf) === selected)));
   }
   function render(quote, candlePayload, historicalPayload) {

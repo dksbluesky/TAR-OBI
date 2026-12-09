@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Intraday Market Structure | TAR-OBI</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="./shared-market.js?v=opening-rebound-label-20261208"></script>
+    <script src="./shared-market.js?v=opening-rule-evidence-20261209"></script>
     <script src="./candle-inspector.js?v=20261201"></script>
     <meta name="theme-color" content="#4338ca">
     <style>body{font-family:Inter,sans-serif}</style>
@@ -97,7 +97,7 @@
             <p class="mt-1 text-xs text-slate-500">每根 5 分 K 完成後更新；開盤價情境與 09:30 後 OR30 突破分開判讀。</p>
             <p id="opening-volume-context" class="mt-2 text-xs text-slate-600">同時段累計量參考：等待首根完成 K。</p>
             <div class="mt-3 grid gap-2 sm:grid-cols-2">
-                <div class="rounded-lg bg-slate-50 p-3"><strong class="text-sm text-slate-800">回檔守開盤價 → 再攻</strong><span id="pa-second-state" class="mt-1 block text-xs font-bold text-slate-500">INSUFFICIENT DATA</span><p id="pa-second-evidence" class="mt-1 text-xs text-slate-600">等待有效完成K。</p></div>
+                <div class="rounded-lg bg-slate-50 p-3"><strong class="text-sm text-slate-800">首根收漲，後續回檔守住開盤價</strong><span id="pa-second-state" class="mt-1 block text-xs font-bold text-slate-500">INSUFFICIENT DATA</span><p id="pa-second-evidence" class="mt-1 text-xs text-slate-600">等待有效完成K。</p></div>
                 <div class="rounded-lg bg-slate-50 p-3"><strong class="text-sm text-slate-800">先漲後跌破開盤價</strong><span id="pa-reversal-state" class="mt-1 block text-xs font-bold text-slate-500">INSUFFICIENT DATA</span><p id="pa-reversal-evidence" class="mt-1 text-xs text-slate-600">等待有效完成K。</p></div>
                 <div class="rounded-lg bg-slate-50 p-3"><strong class="text-sm text-slate-800">先跌後反彈未站回開盤價</strong><span id="pa-weak-state" class="mt-1 block text-xs font-bold text-slate-500">INSUFFICIENT DATA</span><p id="pa-weak-evidence" class="mt-1 text-xs text-slate-600">等待有效完成K。</p></div>
                 <div class="rounded-lg bg-slate-50 p-3"><strong class="text-sm text-slate-800">小幅拉升 · 逐根均價上方 · 溫和放量</strong><span id="pa-gradual-state" class="mt-1 block text-xs font-bold text-slate-500">INSUFFICIENT DATA</span><p id="pa-gradual-evidence" class="mt-1 text-xs text-slate-600">等待有效完成K。</p></div>
@@ -454,7 +454,8 @@
         const ids = ['second', 'reversal', 'weak', 'gradual'];
         ids.forEach((id, index) => {
             const state = live && openingRead?.count ? openingRead.states[index] : 'INSUFFICIENT DATA';
-            $(`pa-${id}-state`).textContent = state;
+            $(`pa-${id}-state`).textContent = index === 0 && state === '守住，觀察再攻'
+                ? '後續回檔守住，觀察再攻' : state;
             $(`pa-${id}-state`).className = `mt-1 block text-xs font-bold ${state === '跌破警示' || state === '反彈受阻' ? 'text-red-700'
                 : state === '守住，觀察再攻' || state === '溫和價量上行' ? 'text-emerald-700' : 'text-slate-500'}`;
             $(`pa-${id}-evidence`).textContent = live && openingRead?.count
@@ -515,7 +516,7 @@
         if (live) markup += level(current, '現價', '#1d4ed8', '2 3');
         const averagePoints = [];
         bars.forEach((bar, index) => {
-            const color = bar.close >= bar.open ? '#059669' : '#dc2626';
+            const color = bar.close > bar.open ? '#dc2626' : bar.close < bar.open ? '#059669' : '#94a3b8';
             const center = x(index), bodyTop = Math.min(y(bar.open), y(bar.close));
             const bodyHeight = Math.max(2, Math.abs(y(bar.open) - y(bar.close)));
             const volumeHeight = bar.volume / maxVolume * 45;
@@ -557,7 +558,7 @@
         $('chart-evidence').textContent = `最近完成 K 收 ${price(last.close)}、量 ${Math.round(last.volume).toLocaleString('en-US')} 張`
             + `${Number.isFinite(last.average) ? `、當根均價 ${price(last.average)}（收盤${last.close >= last.average ? '高於' : '低於'}均價）` : '；當根均價未提供'}；開盤 ${price(openPrice)}，`
             + `${rangeHigh === null ? '暫定區間' : 'OR30'} ${price(rangeLow ?? openingRead.low)}–${price(rangeHigh ?? openingRead.high)}。`
-            + ' 紫線為每根 K 當時的累計均價；藍線為 EMA20。'
+            + ' 紅漲、綠跌、灰平；紫線為每根 K 當時的累計均價；藍線為 EMA20。'
             + (todayEma.length ? todaySignals.length
                 ? ` 今日最近 H/L 標記 ${todaySignals.at(-1).label}（${timeLabel(new Date(todaySignals.at(-1).start + 300000))}），僅代表當時完成 K。`
                 : ' 今日尚無 H/L 標記。'
@@ -713,7 +714,7 @@
             tone = title === 'CONTINUE' ? 'text-emerald-700'
                 : title === 'HIGH RISK / AVOID FOR NOW' ? 'text-red-700' : 'text-amber-700';
         }
-        if (valid) reason += ` 歷史事件：偏多 ${historicalBull ? timeLabel(new Date(historicalBull.start)) : '無'}；偏空 ${historicalBear ? timeLabel(new Date(historicalBear.start)) : '無'}。開盤模板：${openPrice !== null && prevClose !== null && openPrice > prevClose ? '開高' : '非開高'}，首根低點${postFirst.some(bar => bar.low < first.low) ? '曾跌破' : '未跌破'}。`;
+        if (valid) reason += ` 歷史事件：偏多 ${historicalBull ? timeLabel(new Date(historicalBull.start)) : '無'}；偏空 ${historicalBear ? timeLabel(new Date(historicalBear.start)) : '無'}。開盤模板：${openPrice !== null && prevClose !== null && openPrice > prevClose ? '開高' : '非開高'}，後續已完成 K ${postFirst.some(bar => bar.low < first.low) ? '曾跌破' : '未跌破'}首根低點 ${price(first.low)}。`;
         $('structure-title').textContent = title;
         $('structure-title').className = `mt-1 text-sm font-black ${tone}`;
         $('structure-reason').textContent = reason;
@@ -795,9 +796,9 @@
                 : sequenceGap ? '近期 5 分K 時間不連續；已觀察價格可參考，最新方向暫緩判定'
                     : '目前資料不足；以下開盤與歷史事件僅供參考';
             const gapText = gap !== null ? `${gap >= 0 ? '高於' : '低於'}昨收 ${Math.abs(gap).toFixed(2)} 元（${gapPercent >= 0 ? '+' : ''}${gapPercent.toFixed(2)}%）` : '昨收或開盤價資料不足';
-            const firstText = first ? `首根高 ${price(first.high)}／低 ${price(first.low)}；首根低點${firstLowHeld ? '尚未跌破' : '已跌破'}、高點${firstHighHeld ? '尚未突破' : '已突破'}。` : '首根 5 分K 尚未完成。';
+            const firstText = first ? `首根高 ${price(first.high)}／低 ${price(first.low)}；後續已完成 K ${firstLowHeld ? '尚未跌破' : '已跌破'}首根低點 ${price(first.low)}、${firstHighHeld ? '尚未突破' : '已突破'}首根高點 ${price(first.high)}。` : '首根 5 分K 尚未完成。';
             const volumeText = volumes.length ? `開盤六根量序：${volumes.join(' → ')} 張${lowVolume ? '；末根量低於首根，開盤量能整體收縮' : ''}。` : '開盤量能資料不足。';
-            const closeText = finalOpeningBar ? `最後一根開盤K（${timeLabel(new Date(finalOpeningBar.start))}–09:30）收 ${price(finalOpeningBar.close)}，${finalOpeningBar.close < finalOpeningBar.open ? '收黑' : '收紅'}。` : '';
+            const closeText = finalOpeningBar ? `最後一根開盤K（${timeLabel(new Date(finalOpeningBar.start))}–09:30）收 ${price(finalOpeningBar.close)}，${finalOpeningBar.close > finalOpeningBar.open ? '收紅' : finalOpeningBar.close < finalOpeningBar.open ? '收綠' : '收平'}。` : '';
             $('report-evidence').innerHTML = [
                 `開盤基調：${safeText(gapText)}。`,
                 safeText(firstText),
