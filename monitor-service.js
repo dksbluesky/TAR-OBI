@@ -9,7 +9,7 @@ const ETF_ROOT = path.resolve(ROOT, '..', 'ETF_DCA-plan');
 const STORAGE_KEY = 'etfDca.executionBridge.v1';
 const STARTED_PENDING_EVENT = 'STARTED_PENDING';
 const DEFAULT_STATE_FILE = path.join(ROOT, '.tar-obi-monitor-state.json');
-const ALLOWED_ORIGINS = new Set(['https://dksbluesky.github.io']);
+const ALLOWED_ORIGINS = new Set(['https://dksbluesky.github.io', 'http://127.0.0.1:8772']);
 
 function loadDotEnv(file = path.join(ROOT, '.env')) {
     if (!fs.existsSync(file)) return;
