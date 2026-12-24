@@ -1640,8 +1640,19 @@
         };
     }
 
+    // Opening window: 6 bars = OR30 (09:00-09:30), 12 bars = OR60 (09:00-10:00).
+    function openingBarCount(barCount) {
+        return Number.isFinite(barCount) && barCount > 0 ? Math.floor(barCount) : 6;
+    }
+    function openingEndLabel(barCount) {
+        const minutes = 540 + openingBarCount(barCount) * 5;
+        return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    }
+    function openingRangeLabel(barCount) { return `OR${openingBarCount(barCount) * 5}`; }
+
     // Observations only: callers retain ownership of monitoring and entry decisions.
-    function analyzePriceAction({ candles, quote, vwap, now = Date.now() }) {
+    function analyzePriceAction({ candles, quote, vwap, now = Date.now(), openingBars = 6 }) {
+        const windowBars = openingBarCount(openingBars);
         const quoteTime = timestampToMs(quote?.lastUpdated || quote?.lastTrade?.time || quote?.closeTime);
         const cutoff = Math.min(now, quoteTime || 0);
         const day = quote?.date;
@@ -1658,12 +1669,12 @@
             .sort((a, b) => a.start - b.start)
             .filter((bar, index, all) => index === 0 || bar.start !== all[index - 1].start);
         const openingStart = Date.parse(`${day}T09:00:00+08:00`);
-        const opening = Array.from({ length: 6 }, (_, index) =>
+        const opening = Array.from({ length: windowBars }, (_, index) =>
             bars.find(bar => bar.start === openingStart + index * 300000));
         const openingComplete = opening.every(Boolean);
         const rangeHigh = openingComplete ? Math.max(...opening.map(bar => bar.high)) : null;
         const rangeLow = openingComplete ? Math.min(...opening.map(bar => bar.low)) : null;
-        const after = openingComplete ? bars.filter(bar => bar.start >= openingStart + 1800000) : [];
+        const after = openingComplete ? bars.filter(bar => bar.start >= openingStart + windowBars * 300000) : [];
         const latest = after.at(-1), previous = after.at(-2) || opening.at(-1);
         const candleFresh = Boolean(latest && quoteTime - (latest.start + 300000) <= 360000);
         const quality = calculateVolumeQuality(candles, quoteTime, getMarketSession(quote, 30000, new Date(now)));
@@ -1671,7 +1682,7 @@
         const volumeExpanding = ratio !== null && ratio >= 1.4;
         const volumeWeakening = ratio !== null && ratio < 0.6;
         const breakout = Boolean(latest && latest.close > rangeHigh
-            && latest.volume >= Math.max(500, opening.reduce((sum, bar) => sum + bar.volume, 0) / 6));
+            && latest.volume >= Math.max(500, opening.reduce((sum, bar) => sum + bar.volume, 0) / windowBars));
         const breakdown = Boolean(latest && latest.close < rangeLow);
         const earlierBreakout = after.slice(0, -1).some(bar => bar.close > rangeHigh);
         const falseBreakout = Boolean(earlierBreakout && latest && latest.close <= rangeHigh);
@@ -1712,7 +1723,7 @@
             ? `${latest.close >= previous.close ? 'RISING' : 'FALLING'}_${volumeExpanding ? 'EXPANDING' : volumeWeakening ? 'DECLINING' : 'NORMAL'}` : 'UNAVAILABLE';
         const divergence = Boolean(previous && latest && volumeWeakening
             && (latest.high > previous.high || latest.low < previous.low));
-        return { openingComplete, rangeHigh, rangeLow, openPrice: open, currentPrice: current,
+        return { openingComplete, openingBars: windowBars, rangeHigh, rangeLow, openPrice: open, currentPrice: current,
             vwap, quoteTime, latest, candleFresh, ratio, priceVolume,
             breakout, breakdown, acceptedBreakout, falseBreakout, successfulRetest,
             secondAttempt, rapidBreakBelowOpen, failedReclaim, gradualVwapRise,
@@ -1720,17 +1731,18 @@
             failedGapRecovery, breakdownFailedRetest, divergence };
     }
 
-    function compareOpeningVolume(opening, history, marketDate) {
-        const count = Math.min(Array.isArray(opening) ? opening.length : 0, 6);
+    function compareOpeningVolume(opening, history, marketDate, barCount = 6) {
+        const windowBars = openingBarCount(barCount);
+        const count = Math.min(Array.isArray(opening) ? opening.length : 0, windowBars);
         if (!count) return { status: 'waiting' };
         const days = new Map();
         for (const bar of Array.isArray(history) ? history : []) {
             if (!bar?.date || bar.date >= marketDate || bar.minute < 540 || bar.minute >= 810) continue;
             if (!days.has(bar.date)) days.set(bar.date, new Map());
-            if (bar.minute < 570) days.get(bar.date).set(bar.minute, bar.volume);
+            if (bar.minute < 540 + windowBars * 5) days.get(bar.date).set(bar.minute, bar.volume);
         }
         const recent = [...days.keys()].sort().reverse().slice(0, 5);
-        const minutes = Array.from({ length: 6 }, (_, index) => 540 + index * 5);
+        const minutes = Array.from({ length: windowBars }, (_, index) => 540 + index * 5);
         const valid = recent.length === 5 && recent.every(date => minutes.every(minute =>
             Number.isFinite(days.get(date).get(minute)) && days.get(date).get(minute) >= 0));
         const currentValid = opening.slice(0, count).every(bar => Number.isFinite(bar.volume) && bar.volume >= 0);
@@ -1742,10 +1754,12 @@
         return { status: 'ready', current, baseline, ratio: current / baseline, count };
     }
 
-    // Opening observations use only the completed 09:00–09:25 candles supplied by the caller.
-    // OR30 breakout decisions remain in analyzePriceAction and begin after 09:30.
-    function analyzeOpeningRules(bars, openPrice) {
-        const opening = Array.isArray(bars) ? bars.slice(0, 6) : [];
+    // Opening observations use only the completed opening-window candles supplied by the
+    // caller (09:00-09:25 for OR30, 09:00-09:55 for OR60). Range breakout decisions
+    // remain in analyzePriceAction and begin after the window ends (09:30 / 10:00).
+    function analyzeOpeningRules(bars, openPrice, barCount = 6) {
+        const windowBars = openingBarCount(barCount);
+        const opening = Array.isArray(bars) ? bars.slice(0, windowBars) : [];
         const firstOpen = Number(opening[0]?.open);
         if (Number.isFinite(firstOpen) && firstOpen > 0) openPrice = firstOpen;
         const count = opening.length;
@@ -1755,7 +1769,7 @@
         const low = count ? Math.min(...opening.map(bar => bar.low)) : null;
         const latest = opening.at(-1) || null;
         if (!count || !Number.isFinite(openPrice) || openPrice <= 0) {
-            return { count, high, low, latest, summary: '等待開盤證據', states, messages };
+            return { count, barCount: windowBars, high, low, latest, summary: '等待開盤證據', states, messages };
         }
         const first = opening[0], previous = opening.at(-2);
         const beganUp = first.close > openPrice;
@@ -1796,7 +1810,7 @@
         states[2] = failedReclaimBar && latest.close < openPrice ? '反彈受阻' : failedReclaimBar ? '曾受阻，已站回'
             : beganDown && latest.close > openPrice ? '反彈已站回開盤價'
                 : beganDown ? '等待反彈' : '不適用';
-        const latestCompletion = count === 6 ? '09:30 完成 K' : '最新完成 K';
+        const latestCompletion = count === windowBars ? `${openingEndLabel(windowBars)} 完成 K` : '最新完成 K';
         messages[2] = failedReclaimBar ? `反彈曾觸及開盤 ${fmt(openPrice)} 卻收於下方；最新收 ${fmt(latest.close)}。`
             : states[2] === '反彈已站回開盤價' ? `${latestCompletion} 收 ${fmt(latest.close)}，高於開盤價 ${fmt(openPrice)}；未發生「反彈過不了開盤價」。`
                 : beganDown ? `首根收 ${fmt(first.close)} 低於開盤；尚待反彈測試。` : '首根未先跌，不能套用此情境。';
@@ -1823,11 +1837,12 @@
                         : beganUp ? '首根偏強，等待回落測試'
                             : states[2] === '反彈已站回開盤價' ? '先跌後反彈站回開盤價'
                                 : beganDown ? '首根偏弱，等待反彈測試' : '首根方向尚未明確';
-        return { count, high, low, latest, summary, states, messages };
+        return { count, barCount: windowBars, high, low, latest, summary, states, messages };
     }
 
     // Reference images are examples. Report only measurable price/volume evidence.
-    function analyzeReferencePattern({ bars = [], action }) {
+    function analyzeReferencePattern({ bars = [], action, openingBars }) {
+        const orLabel = openingRangeLabel(openingBars ?? action?.openingBars);
         const none = { title: '尚無可核對的圖型', evidence: '需要連續已完成 K 與可比較的價量證據。', pending: '下一根完成 K 後再檢查。', reference: null };
         if (!action?.openingComplete || !action.latest || !action.candleFresh) return none;
         const latest = action.latest;
@@ -1837,14 +1852,14 @@
         if (action.breakdown && Number.isFinite(action.currentPrice) && action.currentPrice > 0
             && action.currentPrice < action.rangeLow) return {
             title: '跌破支撐', reference: 5,
-            evidence: `對照「縮量回調與趨勢延續」中的跌破支撐情境：完成 K 收 ${fmt(latest.close)}、現價 ${fmt(action.currentPrice)}，均低於 OR30 下緣 ${fmt(action.rangeLow)}；支撐企穩與回調再續條件因此不成立；${ratioText}。`,
+            evidence: `對照「縮量回調與趨勢延續」中的跌破支撐情境：完成 K 收 ${fmt(latest.close)}、現價 ${fmt(action.currentPrice)}，均低於 ${orLabel} 下緣 ${fmt(action.rangeLow)}；支撐企穩與回調再續條件因此不成立；${ratioText}。`,
             pending: ratio !== null && ratio >= 1.4 ? '觀察後續是否延續或重新站回支撐。' : '圖中放量跌破條件尚未確認；觀察後續量能。'
         };
         if (action.falseBreakout && action.currentPrice <= action.rangeHigh) return { title: '上破後收回 · 圖 3/5', reference: 3,
-            evidence: `先前完成 K 上破 OR30 高點 ${fmt(action.rangeHigh)}，最新收 ${fmt(latest.close)} 返回其下。`,
+            evidence: `先前完成 K 上破 ${orLabel} 高點 ${fmt(action.rangeHigh)}，最新收 ${fmt(latest.close)} 返回其下。`,
             pending: '等待後續 K 確認是否持續失守；不能只憑一根稱為完整假突破。' };
         if (action.breakout && action.currentPrice > action.rangeHigh) return { title: `${action.acceptedBreakout ? '上破後持續站穩' : '初次帶量上破'} · 圖 3/5`, reference: 3,
-            evidence: `完成 K 收 ${fmt(latest.close)} 高於 OR30 高點 ${fmt(action.rangeHigh)}；${ratioText}。`,
+            evidence: `完成 K 收 ${fmt(latest.close)} 高於 ${orLabel} 高點 ${fmt(action.rangeHigh)}；${ratioText}。`,
             pending: action.acceptedBreakout ? '觀察回測能否守住。' : '等待後續完成 K 站穩或回測。' };
         if (action.resistanceRejection || action.failedGapRecovery || action.breakdownFailedRetest) return {
             title: '阻力受阻線索 · 圖 1/5', reference: 1,
@@ -1890,8 +1905,9 @@
         return none;
     }
 
-    // Report observable completed-bar changes; OR30, EMA and H/L are context, not trade signals.
-    function analyzePriceActionGuidance({ bars = [], ema, signals = [], period = 5, rangeHigh, rangeLow, currentPrice }) {
+    // Report observable completed-bar changes; the opening range, EMA and H/L are context, not trade signals.
+    function analyzePriceActionGuidance({ bars = [], ema, signals = [], period = 5, rangeHigh, rangeLow, currentPrice, openingBars = 6 }) {
+        const orLabel = openingRangeLabel(openingBars);
         const latest = bars.at(-1), previous = bars.at(-2);
         const fmt = value => Number(value).toFixed(2);
         const insufficient = {
@@ -1910,7 +1926,7 @@
         const emaText = Number.isFinite(ema) ? `EMA20 ${fmt(ema)}（收盤${latest.close > ema ? '高於' : latest.close < ema ? '低於' : '等於'}）`
             : 'EMA20 資料不足';
         const orText = Number.isFinite(rangeHigh) && Number.isFinite(rangeLow)
-            ? `；OR30 ${fmt(rangeLow)}–${fmt(rangeHigh)}，本根收盤${latest.close > rangeHigh ? '高於上緣' : latest.close < rangeLow ? '低於下緣' : '在區間內'}` : '';
+            ? `；${orLabel} ${fmt(rangeLow)}–${fmt(rangeHigh)}，本根收盤${latest.close > rangeHigh ? '高於上緣' : latest.close < rangeLow ? '低於下緣' : '在區間內'}` : '';
         const evidence = `${period} 分最新完成 K 收 ${fmt(latest.close)}，前根收 ${fmt(previous.close)}`
             + `；本根高／低 ${fmt(latest.high)}／${fmt(latest.low)}，前根高／低 ${fmt(previous.high)}／${fmt(previous.low)}`
             + `${volume}；${emaText}${orText}${signal ? `；本根標記 ${signal.label}` : ''}`
@@ -1918,16 +1934,16 @@
         const entry = '條件成立後仍須查看 Entry Assessment。';
         let title, pending;
         if (Number.isFinite(rangeHigh) && previous.close <= rangeHigh && latest.close > rangeHigh) {
-            title = `${period} 分 · 本根完成 K 收過 OR30 上緣`;
+            title = `${period} 分 · 本根完成 K 收過 ${orLabel} 上緣`;
             pending = `下一步：觀察下一根完成 K 是否仍收高於 ${fmt(rangeHigh)}；若收回其下，本次上破未獲延續。`;
         } else if (Number.isFinite(rangeHigh) && previous.close > rangeHigh && latest.close <= rangeHigh) {
-            title = `${period} 分 · 前根在 OR30 上方，本根收回上緣以下`;
+            title = `${period} 分 · 前根在 ${orLabel} 上方，本根收回上緣以下`;
             pending = `下一步：等待新的完成 K 重新收高於 ${fmt(rangeHigh)}；目前不能稱為持續站上。`;
         } else if (Number.isFinite(rangeLow) && previous.close >= rangeLow && latest.close < rangeLow) {
-            title = `${period} 分 · 本根完成 K 收低於 OR30 下緣`;
+            title = `${period} 分 · 本根完成 K 收低於 ${orLabel} 下緣`;
             pending = `下一步：觀察下一根完成 K 是否仍收低於 ${fmt(rangeLow)}；若收回其上，本次下破未獲延續。`;
         } else if (Number.isFinite(rangeLow) && previous.close < rangeLow && latest.close >= rangeLow) {
-            title = `${period} 分 · 前根在 OR30 下方，本根收回下緣以上`;
+            title = `${period} 分 · 前根在 ${orLabel} 下方，本根收回下緣以上`;
             pending = `下一步：觀察下一根完成 K 能否維持在 ${fmt(rangeLow)} 以上；仍需確認是否重新進入區間。`;
         } else if (latest.close > previous.close && latest.high > previous.high && latest.low > previous.low) {
             title = `${period} 分 · 收盤與高低點較前根抬高`;
@@ -1942,16 +1958,16 @@
         }
         if (Number.isFinite(rangeHigh) && latest.close > rangeHigh
             && Number.isFinite(currentPrice) && currentPrice <= rangeHigh)
-            pending = `現價已回到 OR30 上緣 ${fmt(rangeHigh)} 以下，但本週期 K 尚未完成；等待下一根完成 K 確認。`;
+            pending = `現價已回到 ${orLabel} 上緣 ${fmt(rangeHigh)} 以下，但本週期 K 尚未完成；等待下一根完成 K 確認。`;
         else if (Number.isFinite(rangeLow) && latest.close < rangeLow
             && Number.isFinite(currentPrice) && currentPrice >= rangeLow)
-            pending = `現價已回到 OR30 下緣 ${fmt(rangeLow)} 以上，但本週期 K 尚未完成；等待下一根完成 K 確認。`;
+            pending = `現價已回到 ${orLabel} 下緣 ${fmt(rangeLow)} 以上，但本週期 K 尚未完成；等待下一根完成 K 確認。`;
         else if (Number.isFinite(rangeHigh) && latest.close <= rangeHigh
             && Number.isFinite(currentPrice) && currentPrice > rangeHigh)
-            pending = `現價已高於 OR30 上緣 ${fmt(rangeHigh)}，但本週期完成 K 尚未確認上破；等待收盤。`;
+            pending = `現價已高於 ${orLabel} 上緣 ${fmt(rangeHigh)}，但本週期完成 K 尚未確認上破；等待收盤。`;
         else if (Number.isFinite(rangeLow) && latest.close >= rangeLow
             && Number.isFinite(currentPrice) && currentPrice < rangeLow)
-            pending = `現價已低於 OR30 下緣 ${fmt(rangeLow)}，但本週期完成 K 尚未確認下破；等待收盤。`;
+            pending = `現價已低於 ${orLabel} 下緣 ${fmt(rangeLow)}，但本週期完成 K 尚未確認下破；等待收盤。`;
         return { title, evidence, pending: pending + entry };
     }
 
