@@ -10,10 +10,8 @@
     <script src="./bridge-loader.js"></script>
     <script src="./cloud-bridge.js"></script>
     <script src="./repo-zone-link.js?v=strict-20261224"></script>
-    <script src="./assessment-journal.js"></script>
     <script src="./mobile-support.js"></script>
-    <script src="./background-monitor-client.js"></script>
-    <script src="./bridge-monitor.js?v=strict-20261224"></script>
+    <script src="./bridge-monitor.js?v=retire-local-20261224"></script>
     <meta name="theme-color" content="#2563eb">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="apple-touch-icon" href="./icons/icon-192.png">
@@ -172,7 +170,6 @@
             </details>
         </section>
 
-        <section id="restore-linked-monitor" class="hidden rounded-xl border border-blue-200 bg-blue-50 p-4 shadow-sm"></section>
 
     </div>
 </main>
@@ -802,8 +799,7 @@
                     completedSnapshot.confirmationSettings = {entryBasis:document.getElementById('entry-basis').value,
                         invalidationBasis:document.getElementById('invalidation-basis').value};
                 }
-                const monitorState = window.TarObiBridgeMonitor?.captureCompletedAssessment(completedSnapshot);
-                if (completedRefresh) window.TarObiAssessmentJournal?.recordCompletedAssessment(completedSnapshot, linked, monitorState);
+                window.TarObiBridgeMonitor?.captureCompletedAssessment(completedSnapshot);
                 if (strict) render();
             }
             ensureRefreshTimer(MarketData.getMarketSession(quoteData, settings.interval * 1000));
@@ -825,7 +821,6 @@
             document.getElementById('planned-buy').value = ''; document.getElementById('planned-stop').value = ''; render();
         });
         const executionContext = document.getElementById('execution-context');
-        const restorePanel = document.getElementById('restore-linked-monitor');
         const bridgeAlert = document.getElementById('bridge-alert');
         let bridgeReloading = false;
         const checkBridgeUpdate = () => {
@@ -855,15 +850,7 @@
             render();
         });
         document.getElementById('refresh-button').addEventListener('click', fetchData);
-        const startRestoredBridgeSync = () => {
-            window.TarObiBackgroundMonitor?.startCurrentSync?.(() => {
-                renderBridgeContext();
-                render();
-            });
-        };
         const renderBridgeContext = () => {
-            restorePanel.replaceChildren();
-            restorePanel.classList.add('hidden');
             window.TarObiBridge?.renderContextPanel(executionContext, {
                 renderStandalone() {
                     const repoLink = window.TarObiRepoZone?.load?.(querySettings().symbol);
@@ -885,23 +872,9 @@
                         return;
                     }
                     executionContext.classList.add('hidden');
-                    restorePanel.classList.remove('hidden');
-                    window.TarObiBackgroundMonitor?.renderRestorePanel(restorePanel, () => {
-                        quoteData = null; metrics = null; candleData = null; acceptedTimestamp = null;
-                        renderBridgeContext();
-                        render();
-                        startRestoredBridgeSync();
-                        fetchData();
-                    });
                 },
                 renderMonitor(container) {
                     window.TarObiBridgeMonitor?.renderControls(container);
-                    const linked = window.TarObiBridge?.getLinkedBridge?.();
-                    if (linked) {
-                        const journal = document.createElement('div');
-                        container.appendChild(journal);
-                        window.TarObiAssessmentJournal?.renderPanel(journal, linked);
-                    }
                 },
                 onDisconnect() {
                     window.TarObiRepoZone?.clear?.();
@@ -922,7 +895,6 @@
             statusElement: document.getElementById('cloud-bridge-status'),
             onUpdated: () => { renderBridgeContext(); render(); }
         });
-        startRestoredBridgeSync();
         render(); fetchData();
         checkBridgeUpdate();
         ensureRefreshTimer('unavailable');
@@ -943,7 +915,6 @@
             if (event.key === window.TarObiRepoZone?.STORAGE_KEY) { renderBridgeContext(); render(); }
             if (event.key === window.TarObiBridge?.DISMISSED_KEY) {
                 window.TarObiBridge.refreshLinkedBridge();
-                window.TarObiBackgroundMonitor?.stopCurrentSync?.();
                 void window.TarObiBridgeMonitor?.syncMobileSupport?.();
                 renderBridgeContext(); render();
             }

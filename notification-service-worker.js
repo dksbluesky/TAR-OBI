@@ -57,7 +57,7 @@ self.addEventListener('push', event => {
     let payload = {};
     try { payload = event.data?.json() || {}; } catch (_error) { payload = {}; }
     event.waitUntil(self.registration.showNotification(payload.title || 'TAR-OBI Monitor', {
-        body: payload.body || 'A background monitor update is available.',
+        body: payload.body || 'A TAR-OBI Entry Watch update is available.',
         tag: payload.tag || 'tar-obi-background-monitor',
         data: { url: payload.url || './entry-assessment.html', eventId: payload.eventId || null },
         icon: './icons/icon-192.png',

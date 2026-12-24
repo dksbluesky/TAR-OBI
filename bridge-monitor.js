@@ -2113,8 +2113,6 @@
                 ?.();
 
             void syncMobileSupport();
-            const remoteAction = nextStatus === 'COMPLETED' ? 'end' : nextStatus.toLowerCase();
-            void root.TarObiBackgroundMonitor?.setLifecycle?.(current.bridgeId, remoteAction);
             refreshUi();
         }
 
@@ -2524,7 +2522,7 @@
                 </div>
 
                 <p class="mt-3 text-xs text-slate-500">
-                    Browser-only monitoring requires this page to remain open. Configure the Always-On Background Monitor below to continue after the page is suspended or closed.
+                    Browser-only monitoring requires this page to remain open. Cloud monitoring is managed separately via the ETF_DCA Cloud Bridge.
                 </p>
             </div>
         `;
@@ -2670,7 +2668,6 @@
                 )
             );
 
-        root.TarObiBackgroundMonitor?.render?.(container, bridge);
     }
 
     function handleStorageEvent(event) {
