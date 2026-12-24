@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Intraday Market Structure | TAR-OBI</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="./shared-market.js?v=opening-rule-evidence-20261209"></script>
+    <script src="./shared-market.js?v=or60-freshness-20261224"></script>
     <script src="./candle-inspector.js?v=20261201"></script>
     <meta name="theme-color" content="#4338ca">
     <style>body{font-family:Inter,sans-serif}</style>
@@ -17,7 +17,8 @@
             <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                     <h1 class="text-2xl font-black sm:text-3xl">Intraday Market Structure / 盤中市場結構分析</h1>
-                    <p class="mt-1 text-sm text-indigo-100">開盤 30 分鐘逐根觀察 · 09:30 後重新評估盤中趨勢</p>
+                    <p id="or-subtitle" class="mt-1 text-sm text-indigo-100">開盤 30 分鐘逐根觀察 · 09:30 後重新評估盤中趨勢</p>
+                    <div class="mt-2 flex gap-2" role="group" aria-label="開盤區間"><button type="button" id="or-window-30" aria-pressed="true" class="rounded-lg bg-white px-3 py-1 text-xs font-bold text-indigo-700">OR30</button><button type="button" id="or-window-60" aria-pressed="false" class="rounded-lg border border-white/30 px-3 py-1 text-xs font-bold text-white">OR60</button></div>
                 </div>
                 <a href="./index.html" class="self-start whitespace-nowrap rounded-lg border border-white/30 px-3 py-2 text-xs font-bold hover:bg-white/10">← Back to Dashboard / 返回儀表板</a>
             </div>
@@ -37,7 +38,7 @@
             </form>
         </section>
 
-        <section class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
+        <section id="or-boundary" class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
             <strong>資料與判讀界線：</strong>使用此網域已保存的 Fugle 設定，或在下方臨時輸入；只讀取報價及 5 分K（含前日資料預熱 EMA20），不會下單。前 30 分鐘區間必須等 09:30 結束後才完整，突破只從 09:30 之後的已完成 K 棒判讀。初判與盤中重新評估都是觀察資訊，不代表進場指示或獲利保證。
         </section>
 
@@ -50,12 +51,12 @@
             <p id="intraday-evidence" class="mt-2 text-sm leading-relaxed text-slate-700">盤中新結構：等待已完成 5 分K</p>
             <p id="market-time" class="mt-2 text-xs text-slate-400">資料時間：—</p>
             <div class="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
-                <div><h3 class="text-xs font-black text-slate-500">相對 09:30 初判的變化</h3><p id="structure-change" class="mt-1 text-sm font-semibold text-slate-700">等待開盤區間</p></div>
+                <div><h3 id="structure-change-title" class="text-xs font-black text-slate-500">相對 09:30 初判的變化</h3><p id="structure-change" class="mt-1 text-sm font-semibold text-slate-700">等待開盤區間</p></div>
                 <div><h3 class="text-xs font-black text-slate-500">下一個需要觀察的條件</h3><p id="structure-watch" class="mt-1 text-sm text-slate-700">等待有效資料</p></div>
             </div>
             <div class="mt-4 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-                <div class="rounded-lg bg-slate-50 p-2">OR30／暫定高點<strong id="key-high" class="mt-1 block font-mono text-sm">—</strong></div>
-                <div class="rounded-lg bg-slate-50 p-2">OR30／暫定低點<strong id="key-low" class="mt-1 block font-mono text-sm">—</strong></div>
+                <div class="rounded-lg bg-slate-50 p-2"><span id="key-high-label">OR30／暫定高點</span><strong id="key-high" class="mt-1 block font-mono text-sm">—</strong></div>
+                <div class="rounded-lg bg-slate-50 p-2"><span id="key-low-label">OR30／暫定低點</span><strong id="key-low" class="mt-1 block font-mono text-sm">—</strong></div>
                 <div class="rounded-lg bg-slate-50 p-2">已確認高點序列<strong id="swing-high" class="mt-1 block text-sm">不足</strong></div>
                 <div class="rounded-lg bg-slate-50 p-2">已確認低點序列<strong id="swing-low" class="mt-1 block text-sm">不足</strong></div>
             </div>
@@ -79,11 +80,11 @@
                     <div class="rounded-lg bg-slate-50 p-3"><dt class="text-xs text-slate-500">昨收</dt><dd id="prev-close" class="mt-1 font-mono text-lg font-bold">—</dd></div>
                     <div class="rounded-lg bg-slate-50 p-3"><dt class="text-xs text-slate-500">今日開盤</dt><dd id="today-open" class="mt-1 font-mono text-lg font-bold">—</dd></div>
                     <div class="rounded-lg bg-slate-50 p-3"><dt class="text-xs text-slate-500">首根 5 分K 高 / 低</dt><dd id="first-range" class="mt-1 font-mono font-bold">—</dd></div>
-                    <div class="rounded-lg bg-slate-50 p-3"><dt class="text-xs text-slate-500">09:00–09:30 區間高 / 低</dt><dd id="opening-range" class="mt-1 font-mono font-bold">等待 6 根完成K棒</dd></div>
+                    <div class="rounded-lg bg-slate-50 p-3"><dt id="opening-range-label" class="text-xs text-slate-500">09:00–09:30 區間高 / 低</dt><dd id="opening-range" class="mt-1 font-mono font-bold">等待 6 根完成K棒</dd></div>
                 </dl>
             </article>
             <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <h2 class="text-xs font-black tracking-wider text-slate-500">09:30 初判快照 / OPENING VIEW</h2>
+                <h2 id="opening-view-title" class="text-xs font-black tracking-wider text-slate-500">09:30 初判快照 / OPENING VIEW</h2>
                 <p id="opening-decision" class="mt-3 text-sm font-black text-slate-700">等待六根完成K棒</p>
                 <p id="opening-hypothesis" class="mt-3 text-lg font-black text-slate-800">等待六根完成K棒</p>
                 <p id="opening-support" class="mt-2 text-sm leading-relaxed text-slate-700">支持：—</p>
@@ -93,8 +94,8 @@
         </section>
 
         <section class="rounded-xl border border-indigo-200 bg-white p-4 shadow-sm" aria-label="Price Action Analysis">
-            <h2 class="text-xs font-black tracking-wider text-indigo-700">09:00–09:30 開盤四規則觀察</h2>
-            <p class="mt-1 text-xs text-slate-500">每根 5 分 K 完成後更新；開盤價情境與 09:30 後 OR30 突破分開判讀。</p>
+            <h2 id="opening-rules-title" class="text-xs font-black tracking-wider text-indigo-700">09:00–09:30 開盤四規則觀察</h2>
+            <p id="opening-rules-note" class="mt-1 text-xs text-slate-500">每根 5 分 K 完成後更新；開盤價情境與 09:30 後 OR30 突破分開判讀。</p>
             <p id="opening-volume-context" class="mt-2 text-xs text-slate-600">同時段累計量參考：等待首根完成 K。</p>
             <div class="mt-3 grid gap-2 sm:grid-cols-2">
                 <div class="rounded-lg bg-slate-50 p-3"><strong class="text-sm text-slate-800">首根收漲，後續回檔守住開盤價</strong><span id="pa-second-state" class="mt-1 block text-xs font-bold text-slate-500">INSUFFICIENT DATA</span><p id="pa-second-evidence" class="mt-1 text-xs text-slate-600">等待有效完成K。</p></div>
@@ -138,7 +139,7 @@
                 <article class="rounded-lg border border-emerald-100 bg-emerald-50 p-3"><h4 class="text-xs font-black text-emerald-800">右側偏空條件 / SHORT IF</h4><p id="report-short" class="mt-2 text-sm leading-relaxed text-slate-700">等待開盤區間資料。</p></article>
             </div>
             <p id="report-risk" class="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">風控：依原 playbook 設定，單筆虧損不超過資金 5%，當日兩筆停損後停止交易；不凹單、不留倉。</p>
-            <p class="mt-4 border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-500">方向突破只在 09:30 後判讀；本頁採用使用者提供範例中的單根量能至少 500 張且高於開盤平均量作為「帶量」門檻。策略計畫、目標與停損是未經本系統確認的參考，不是目前可執行計畫或進場訊號，也不會下單。</p>
+            <p id="report-or-note" class="mt-4 border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-500">方向突破只在 09:30 後判讀；本頁採用使用者提供範例中的單根量能至少 500 張且高於開盤平均量作為「帶量」門檻。策略計畫、目標與停損是未經本系統確認的參考，不是目前可執行計畫或進場訊號，也不會下單。</p>
         </section></details>
 
     </div>
@@ -158,6 +159,47 @@
     let hlHistory = { key: '', bars: [], status: 'pending', attemptedAt: 0 };
     let latestOpeningVolumeArgs = null;
     let latestChartArgs = null;
+    const OR_WINDOW_KEY = 'tar-obi-or-window';
+    let orBars = 6;
+    try { if (localStorage.getItem(OR_WINDOW_KEY) === '60') orBars = 12; } catch (_error) {}
+    const orLabel = () => orBars === 12 ? 'OR60' : 'OR30';
+    const orEnd = () => orBars === 12 ? '10:00' : '09:30';
+    const orMinutes = () => orBars * 5;
+    const orCountCn = () => orBars === 12 ? '十二' : '六';
+    let lastRenderArgs = null;
+    let refreshFailed = false;
+    function syncOrWindowUi() {
+        $('or-subtitle').textContent = `開盤 ${orMinutes()} 分鐘逐根觀察 · ${orEnd()} 後重新評估盤中趨勢`;
+        $('or-boundary').innerHTML = `<strong>資料與判讀界線：</strong>使用此網域已保存的 Fugle 設定，或在下方臨時輸入；只讀取報價及 5 分K（含前日資料預熱 EMA20），不會下單。前 ${orMinutes()} 分鐘區間必須等 ${orEnd()} 結束後才完整，突破只從 ${orEnd()} 之後的已完成 K 棒判讀。初判與盤中重新評估都是觀察資訊，不代表進場指示或獲利保證。`;
+        $('structure-change-title').textContent = `相對 ${orEnd()} 初判的變化`;
+        $('key-high-label').textContent = `${orLabel()}／暫定高點`;
+        $('key-low-label').textContent = `${orLabel()}／暫定低點`;
+        $('opening-range-label').textContent = `09:00–${orEnd()} 區間高 / 低`;
+        $('opening-view-title').textContent = `${orEnd()} 初判快照 / OPENING VIEW`;
+        $('opening-rules-title').textContent = `09:00–${orEnd()} 開盤四規則觀察`;
+        $('opening-rules-note').textContent = `每根 5 分 K 完成後更新；開盤價情境與 ${orEnd()} 後 ${orLabel()} 突破分開判讀。`;
+        $('report-or-note').textContent = `方向突破只在 ${orEnd()} 後判讀；本頁採用使用者提供範例中的單根量能至少 500 張且高於開盤平均量作為「帶量」門檻。策略計畫、目標與停損是未經本系統確認的參考，不是目前可執行計畫或進場訊號，也不會下單。`;
+        const active = 'rounded-lg bg-white px-3 py-1 text-xs font-bold text-indigo-700';
+        const inactive = 'rounded-lg border border-white/30 px-3 py-1 text-xs font-bold text-white';
+        $('or-window-30').className = orBars === 6 ? active : inactive;
+        $('or-window-60').className = orBars === 12 ? active : inactive;
+        $('or-window-30').setAttribute?.('aria-pressed', String(orBars === 6));
+        $('or-window-60').setAttribute?.('aria-pressed', String(orBars === 12));
+        if (!lastRenderArgs) {
+            $('opening-range').textContent = `等待 ${orBars} 根完成K棒`;
+            $('opening-decision').textContent = `等待${orCountCn()}根完成K棒`;
+            $('opening-hypothesis').textContent = `等待${orCountCn()}根完成K棒`;
+        }
+    }
+    function setOrWindow(minutes) {
+        const next = minutes === 60 ? 12 : 6;
+        if (next !== orBars) {
+            orBars = next;
+            try { localStorage.setItem?.(OR_WINDOW_KEY, String(minutes)); } catch (_error) {}
+        }
+        syncOrWindowUi();
+        if (lastRenderArgs) render(lastRenderArgs[0], lastRenderArgs[1], new Date(), lastRenderArgs[3], lastRenderArgs[4]);
+    }
 
     function taipeiParts(date) {
         return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
@@ -212,15 +254,20 @@
         }).filter(Boolean).sort((a, b) => a.start - b.start);
     }
     function openingHypothesis(opening, previousClose, openPrice, rangeHigh, rangeLow, volumeThreshold) {
-        if (opening.length !== 6 || previousClose === null || openPrice === null) return null;
+        if (![6, 12].includes(opening.length) || previousClose === null || openPrice === null) return null;
+        const windowBars = opening.length, half = windowBars / 2;
+        const label = windowBars === 12 ? 'OR60' : 'OR30';
+        const end = windowBars === 12 ? '10:00' : '09:30';
+        const countCn = windowBars === 12 ? '十二' : '六';
+        const halfCn = half === 6 ? '六' : '三';
         const first = opening[0], last = opening.at(-1);
         const midpoint = (rangeHigh + rangeLow) / 2;
-        const earlyVolume = opening.slice(0, 3).reduce((sum, bar) => sum + bar.volume, 0);
-        const lateVolume = opening.slice(3).reduce((sum, bar) => sum + bar.volume, 0);
-        const higherCloses = opening.slice(3).filter(bar => bar.close > first.close).length;
-        const lowerCloses = opening.slice(3).filter(bar => bar.close < first.close).length;
-        const bullish = last.close > first.close && last.close > midpoint && (higherCloses >= 2 || lateVolume > earlyVolume);
-        const bearish = last.close < first.close && last.close < midpoint && (lowerCloses >= 2 || lateVolume > earlyVolume);
+        const earlyVolume = opening.slice(0, half).reduce((sum, bar) => sum + bar.volume, 0);
+        const lateVolume = opening.slice(half).reduce((sum, bar) => sum + bar.volume, 0);
+        const higherCloses = opening.slice(half).filter(bar => bar.close > first.close).length;
+        const lowerCloses = opening.slice(half).filter(bar => bar.close < first.close).length;
+        const bullish = last.close > first.close && last.close > midpoint && (higherCloses >= Math.ceil(half * 2 / 3) || lateVolume > earlyVolume);
+        const bearish = last.close < first.close && last.close < midpoint && (lowerCloses >= Math.ceil(half * 2 / 3) || lateVolume > earlyVolume);
         const bias = bullish ? '略偏多' : bearish ? '略偏空' : '方向尚未確認';
         const gap = openPrice - previousClose;
         const openingGap = gap === 0 ? '開盤與昨收持平'
@@ -228,16 +275,16 @@
         const flatOpening = rangeHigh === rangeLow;
         const support = [openingGap, bullish ? '開盤後收盤價上移至區間上半部'
             : bearish ? '開盤後收盤價下移至區間下半部'
-                : flatOpening ? `六根完成K均維持 ${price(rangeHigh)}，尚無盤中漲跌序列` : '六根收盤未形成足夠的方向證據'];
-        const counter = [lateVolume <= earlyVolume ? '後三根總量未高於前三根' : '量能增加仍需後續價格確認',
+                : flatOpening ? `${countCn}根完成K均維持 ${price(rangeHigh)}，尚無盤中漲跌序列` : `${countCn}根收盤未形成足夠的方向證據`];
+        const counter = [lateVolume <= earlyVolume ? `後${halfCn}根總量未高於前${halfCn}根` : '量能增加仍需後續價格確認',
             '區間後尚未確認突破或新盤中結構'];
         return {
             bias, flatOpening, openingGap, positiveGap: gap > 0,
             decision: bullish ? 'CONTINUE / 繼續觀察' : bearish ? 'CHECK LATER / 暫避偏多' : 'CHECK LATER / 可先離開',
-            label: flatOpening ? `${openingGap}；09:00–09:30 完成K維持 ${price(rangeHigh)}，尚無開盤後的價格方向變化`
+            label: flatOpening ? `${openingGap}；09:00–${end} 完成K維持 ${price(rangeHigh)}，尚無開盤後的價格方向變化`
                 : `區間震盪，${bias}${bias === '方向尚未確認' ? `；${openingGap}` : ''}`,
             support: support.join('；'), counter: counter.join('；'),
-            conditions: `OR30 參考：區間後完成 5 分K 收於 ${price(rangeHigh)} 上方且量至少 ${Math.round(volumeThreshold).toLocaleString('en-US')} 張，後續完成K與現價仍在上方；跌破 ${price(rangeLow)} 是偏空警訊。盤中另觀察新區間與已確認高低點；後續證據可推翻初判。`
+            conditions: `${label} 參考：區間後完成 5 分K 收於 ${price(rangeHigh)} 上方且量至少 ${Math.round(volumeThreshold).toLocaleString('en-US')} 張，後續完成K與現價仍在上方；跌破 ${price(rangeLow)} 是偏空警訊。盤中另觀察新區間與已確認高低點；後續證據可推翻初判。`
         };
     }
     function confirmedSwings(bars) {
@@ -267,7 +314,7 @@
         if (support != null && latest.close < support && current < support) return {
             kind: 'support_break', level: support,
             label: '盤中支撐失守', detail: `已確認低點 ${price(support)} 被完成K與現價跌破。`,
-            watch: `觀察能否重站盤中支撐 ${price(support)}；OR30 ${price(rangeLow)} 僅作較早的參考。`
+            watch: `觀察能否重站盤中支撐 ${price(support)}；${orLabel()} ${price(rangeLow)} 僅作較早的參考。`
         };
         if (resistance != null && latest.close > resistance && current > resistance) return {
             kind: 'resistance_break', level: resistance,
@@ -314,12 +361,12 @@
             const bias = hypothesis?.bias;
             return {
                 title: bias === '略偏多' ? 'CONTINUE' : 'CHECK LATER',
-                pattern: hypothesis?.flatOpening ? FLAT_OPENING_PATTERN : '09:30 開盤初判',
-                reason: bias === '略偏多' ? '09:30 初判略偏多，值得觀察區間後是否出現新趨勢；尚無區間後完成K，不代表可進場。'
-                    : bias === '略偏空' ? '09:30 初判略偏空，可先離開並暫避偏多設定；之後可隨時重新取得資料再評估。'
-                        : hypothesis?.flatOpening ? `${hypothesis.openingGap}；開盤前 30 分鐘維持 ${price(rangeHigh)}，尚無開盤後的價格方向變化；等待新完成K。`
-                            : '09:30 尚無足夠方向證據，可以先離開；之後重新開啟本頁即可用新資料再評估。',
-                watch: `等待 09:30 後完成K；觀察能否突破 ${price(rangeHigh)}、跌破 ${price(rangeLow)}，或形成新的盤中高低點。`,
+                pattern: hypothesis?.flatOpening ? FLAT_OPENING_PATTERN : `${orEnd()} 開盤初判`,
+                reason: bias === '略偏多' ? `${orEnd()} 初判略偏多，值得觀察區間後是否出現新趨勢；尚無區間後完成K，不代表可進場。`
+                    : bias === '略偏空' ? `${orEnd()} 初判略偏空，可先離開並暫避偏多設定；之後可隨時重新取得資料再評估。`
+                        : hypothesis?.flatOpening ? `${hypothesis.openingGap}；開盤前 ${orMinutes()} 分鐘維持 ${price(rangeHigh)}，尚無開盤後的價格方向變化；等待新完成K。`
+                            : `${orEnd()} 尚無足夠方向證據，可以先離開；之後重新開啟本頁即可用新資料再評估。`,
+                watch: `等待 ${orEnd()} 後完成K；觀察能否突破 ${price(rangeHigh)}、跌破 ${price(rangeLow)}，或形成新的盤中高低點。`,
                 volumeEvidence: '尚無區間後的多根量能比較。'
             };
         }
@@ -394,26 +441,26 @@
             return { title: 'HIGH RISK / AVOID FOR NOW', pattern: supportLost ? structure.label : '目前偏多結構受損',
                 reason: (supportLost && !broaderSupportHolds ? `新盤中支撐 ${price(level)} 已被完成K與現價跌破；較大盤中結構未確認守穩，暫避偏多設定。`
                     : strongSelling ? '最近三根完成K走低且最近兩根均量增加，偏多設定風險升高；等待新支撐形成。'
-                        : 'OR30 或開盤價相關的偏多條件受損；暫避偏多設定，後續新資料可改變判斷。')
+                        : `${orLabel()} 或開盤價相關的偏多條件受損；暫避偏多設定，後續新資料可改變判斷。`)
                     + ' 這不是全天不安全的預測。',
                 watch: `觀察完成K與現價能否重新站回 ${price(level)}，並形成新的盤中支撐。`, volumeEvidence };
         }
         if (supportLost && broaderSupportHolds) return {
             title: 'CHECK LATER', pattern: structure.label,
-            reason: `盤中支撐 ${price(structure.level)} 已被完成K與現價跌破，短線轉弱；較早確認低點 ${price(previousLow)}、OR30 高點 ${price(rangeHigh)} 與 VWAP ${price(vwap)} 仍在下方。等待重新確認，暫不把局部跌破視為整段上漲反轉。`,
-            watch: `觀察完成K與現價能否重新站回 ${price(structure.level)}；若失守 ${price(previousLow)} 或 OR30 高點 ${price(rangeHigh)}，重新評估風險。`, volumeEvidence
+            reason: `盤中支撐 ${price(structure.level)} 已被完成K與現價跌破，短線轉弱；較早確認低點 ${price(previousLow)}、${orLabel()} 高點 ${price(rangeHigh)} 與 VWAP ${price(vwap)} 仍在下方。等待重新確認，暫不把局部跌破視為整段上漲反轉。`,
+            watch: `觀察完成K與現價能否重新站回 ${price(structure.level)}；若失守 ${price(previousLow)} 或 ${orLabel()} 高點 ${price(rangeHigh)}，重新評估風險。`, volumeEvidence
         };
         if (failedRecently) return {
             title: 'CHECK LATER', pattern: '新盤中突破失效',
-            reason: `先前突破新盤中阻力 ${price(failedBreakout.level)} 後收回；${bullish ? '較早的 OR30 偏多條件仍有效，' : ''}先等待新的完成K確認。`,
+            reason: `先前突破新盤中阻力 ${price(failedBreakout.level)} 後收回；${bullish ? `較早的 ${orLabel()} 偏多條件仍有效，` : ''}先等待新的完成K確認。`,
             watch: `等待新完成K重新站上 ${price(failedBreakout.level)} 並觀察量能。`, volumeEvidence
         };
         if (bullish || localBreakout || heldBreakout || risingWatch || action.secondAttempt || gradualWatch) {
             const level = activeBreakout?.level ?? structure?.level ?? rangeHigh;
             const breakoutPattern = heldBreakout ? activeBreakout.retestHeld ? '盤中突破回測暫守' : '盤中突破持續站上'
                 : localBreakout ? '新盤中阻力初次突破' : null;
-            return { title: 'CONTINUE', pattern: breakoutPattern || (bullish ? 'OR30 高點上方' : '盤中偏多線索形成'),
-                reason: bullish ? `完成K與現價仍高於 OR30 高點 ${price(rangeHigh)}；值得繼續觀察，尚非進場確認。`
+            return { title: 'CONTINUE', pattern: breakoutPattern || (bullish ? `${orLabel()} 高點上方` : '盤中偏多線索形成'),
+                reason: bullish ? `完成K與現價仍高於 ${orLabel()} 高點 ${price(rangeHigh)}；值得繼續觀察，尚非進場確認。`
                     : heldBreakout ? `先前帶量突破新盤中阻力 ${price(activeBreakout.level)}，後續完成K與現價仍在上方；繼續觀察是否延續。`
                         : localBreakout ? `完成K帶量突破新盤中阻力 ${price(structure.level)}，現價仍在上方；這是初次突破，尚待站穩。`
                             : action.secondAttempt ? '回檔未破開盤價，最新完成K再上移；值得觀察第二次上攻，但尚未確認突破。'
@@ -462,12 +509,12 @@
                 ? openingRead.messages[index] : '等待新鮮報價與已完成開盤 K。';
         });
         $('reference-title').textContent = reference?.title || '等待有效區間後資料';
-        $('reference-evidence').textContent = reference?.evidence || '開盤四規則與 OR30 後的價格行為分開判讀。';
-        $('reference-pending').textContent = reference?.pending || 'OR30 完成且報價新鮮後，使用已完成 5 分 K 判讀。';
+        $('reference-evidence').textContent = reference?.evidence || `開盤四規則與 ${orLabel()} 後的價格行為分開判讀。`;
+        $('reference-pending').textContent = reference?.pending || `${orLabel()} 完成且報價新鮮後，使用已完成 5 分 K 判讀。`;
     }
     function renderOpeningVolumeContext(opening, marketDate, symbol) {
         const history = hlHistory.key === `${symbol}:${marketDate}` ? hlHistory.bars : [];
-        const result = window.MarketData.compareOpeningVolume(opening, history, marketDate);
+        const result = window.MarketData.compareOpeningVolume(opening, history, marketDate, orBars);
         $('opening-volume-context').textContent = result.status === 'ready'
             ? `同時段累計量參考（09:00–${timeLabel(new Date(opening.at(-1).start + 300000))}）：今日 ${Math.round(result.current).toLocaleString('en-US')} 張／前五交易日同時段均量（5日 MA） ${Math.round(result.baseline).toLocaleString('en-US')} 張，${result.ratio.toFixed(2)} 倍；僅供觀察，不改變四規則判讀。`
             : result.status === 'waiting' ? '同時段累計量參考：等待首根完成 K。'
@@ -510,9 +557,9 @@
         const lowLevel = rangeLow ?? openingRead.low;
         markup += level(openPrice, '開盤', '#475569', '5 4');
         if (Number.isFinite(highLevel) && highLevel !== openPrice)
-            markup += level(highLevel, rangeHigh === null ? '暫高' : 'OR高', '#a16207', '4 3');
+            markup += level(highLevel, rangeHigh === null ? '暫高' : `${orLabel()}高`, '#a16207', '4 3');
         if (Number.isFinite(lowLevel) && lowLevel !== openPrice && lowLevel !== highLevel)
-            markup += level(lowLevel, rangeLow === null ? '暫低' : 'OR低', '#a16207', '4 3');
+            markup += level(lowLevel, rangeLow === null ? '暫低' : `${orLabel()}低`, '#a16207', '4 3');
         if (live) markup += level(current, '現價', '#1d4ed8', '2 3');
         const averagePoints = [];
         bars.forEach((bar, index) => {
@@ -557,7 +604,7 @@
             + (missingSlots > 0 ? `（其間 ${missingSlots} 個 5 分鐘時段無 K 紀錄）` : '');
         $('chart-evidence').textContent = `最近完成 K 收 ${price(last.close)}、量 ${Math.round(last.volume).toLocaleString('en-US')} 張`
             + `${Number.isFinite(last.average) ? `、當根均價 ${price(last.average)}（收盤${last.close >= last.average ? '高於' : '低於'}均價）` : '；當根均價未提供'}；開盤 ${price(openPrice)}，`
-            + `${rangeHigh === null ? '暫定區間' : 'OR30'} ${price(rangeLow ?? openingRead.low)}–${price(rangeHigh ?? openingRead.high)}。`
+            + `${rangeHigh === null ? '暫定區間' : orLabel()} ${price(rangeLow ?? openingRead.low)}–${price(rangeHigh ?? openingRead.high)}。`
             + ' 紅漲、綠跌、灰平；紫線為每根 K 當時的累計均價；藍線為 EMA20。'
             + (todayEma.length ? todaySignals.length
                 ? ` 今日最近 H/L 標記 ${todaySignals.at(-1).label}（${timeLabel(new Date(todaySignals.at(-1).start + 300000))}），僅代表當時完成 K。`
@@ -567,19 +614,20 @@
                         : ' EMA20/H/L 資料不足：需至少 20 根已完成 5 分 K。');
     }
     function render(quote, candles, now, symbol, updatedAt) {
+        lastRenderArgs = [quote, candles, now, symbol, updatedAt];
         const today = taipeiParts(now);
         const quoteTime = window.MarketData.timestampToMs(quote?.lastUpdated || quote?.lastTrade?.time || quote?.closeTime);
         const bars = completedTodayBars(candles, new Date(Math.min(now.getTime(), quoteTime || 0)));
         const openingCandidates = bars.filter(bar => {
             const parts = taipeiParts(new Date(bar.start));
             const minutes = Number(parts.hour) * 60 + Number(parts.minute);
-            return minutes >= 540 && minutes < 570;
+            return minutes >= 540 && minutes < 540 + orMinutes();
         });
-        const expectedSlots = [0, 5, 10, 15, 20, 25].map(minute =>
-            Date.parse(`${today.year}-${today.month}-${today.day}T09:${String(minute).padStart(2, '0')}:00+08:00`));
+        const openingStart = Date.parse(`${today.year}-${today.month}-${today.day}T09:00:00+08:00`);
+        const expectedSlots = Array.from({ length: orBars }, (_, index) => openingStart + index * 300000);
         const opening = expectedSlots.map(slot => openingCandidates.find(bar => bar.start === slot)).filter(Boolean);
-        const completeOpening = opening.length === 6;
-        const afterOpen = bars.filter(bar => bar.start >= Date.parse(`${today.year}-${today.month}-${today.day}T09:30:00+08:00`));
+        const completeOpening = opening.length === orBars;
+        const afterOpen = bars.filter(bar => bar.start >= openingStart + orBars * 300000);
         const first = opening[0];
         const rangeHigh = completeOpening ? Math.max(...opening.map(bar => bar.high)) : null;
         const rangeLow = completeOpening ? Math.min(...opening.map(bar => bar.low)) : null;
@@ -592,14 +640,14 @@
             if (!bar) break;
             openingPrefix.push(bar);
         }
-        const openingRead = window.MarketData.analyzeOpeningRules(openingPrefix, openingReference);
+        const openingRead = window.MarketData.analyzeOpeningRules(openingPrefix, openingReference, orBars);
         const postFirst = first ? bars.filter(bar => bar.start > first.start) : [];
         const nowMinutes = Number(today.hour) * 60 + Number(today.minute);
-        const sessionAfterOpening = nowMinutes >= 570;
+        const sessionAfterOpening = nowMinutes >= 540 + orMinutes();
         $('prev-close').textContent = price(prevClose);
         $('today-open').textContent = price(openingReference);
         $('first-range').textContent = first ? `${price(first.high)} / ${price(first.low)}` : '等待首根完成K棒';
-        $('opening-range').textContent = rangeHigh !== null ? `${price(rangeHigh)} / ${price(rangeLow)}` : `已完成 ${opening.length} / 6 根`;
+        $('opening-range').textContent = rangeHigh !== null ? `${price(rangeHigh)} / ${price(rangeLow)}` : `已完成 ${opening.length} / ${orBars} 根（尚未完成）`;
         $('source-status').textContent = `${symbol} · Fugle · 已完成 ${bars.length} 根今日K棒`;
         $('market-time').textContent = `行情時間：${quoteTime ? timeLabel(new Date(quoteTime)) : '未知'}；接收時間：${timeLabel(new Date(updatedAt))}（台灣時間）`;
 
@@ -607,13 +655,13 @@
         const volumeThreshold = Math.max(500, openingAverageVolume);
         const hypothesis = rangeHigh !== null
             ? openingHypothesis(opening, prevClose, openPrice, rangeHigh, rangeLow, volumeThreshold) : null;
-        $('opening-decision').textContent = `09:30 觀察決定：${hypothesis?.decision || '等待完整開盤資料'}（僅為當時初判）`;
+        $('opening-decision').textContent = `${orEnd()} 觀察決定：${hypothesis?.decision || '等待完整開盤資料'}（僅為當時初判）`;
         $('opening-decision').className = `mt-3 text-sm font-black ${hypothesis?.bias === '略偏多' ? 'text-emerald-700'
             : hypothesis?.bias === '略偏空' ? 'text-red-700' : 'text-slate-700'}`;
         $('opening-hypothesis').textContent = hypothesis?.label || '等待開盤證據';
-        $('opening-support').textContent = `支持：${hypothesis?.support || '昨收、開盤價或六根完成K不足'}`;
+        $('opening-support').textContent = `支持：${hypothesis?.support || `昨收、開盤價或${orCountCn()}根完成K不足`}`;
         $('opening-counter').textContent = `反證／限制：${hypothesis?.counter || '目前無法判定'}`;
-        $('opening-conditions').textContent = hypothesis?.conditions || '成立與失效條件：等待完整 OR30。';
+        $('opening-conditions').textContent = hypothesis?.conditions || `成立與失效條件：等待完整 ${orLabel()}。`;
         $('key-high').textContent = `${rangeHigh === null ? '暫 ' : ''}${price(rangeHigh ?? openingRead.high)}`;
         $('key-low').textContent = `${rangeLow === null ? '暫 ' : ''}${price(rangeLow ?? openingRead.low)}`;
         const historicalBull = rangeHigh === null ? null : afterOpen.find(bar => bar.close > rangeHigh && bar.volume >= volumeThreshold);
@@ -625,11 +673,11 @@
             if (bullishBreakout && (bar.close <= rangeHigh || bar.low < bullishBreakout.low)) {
                 bullBrokenLow ||= bar.low < bullishBreakout.low;
                 events.push({ time: bar.start + 300000, label: '向上突破失效', detail: bar.low < bullishBreakout.low
-                    ? '已跌破突破 K 低點' : '完成 K 收回 OR30 高點內' });
+                    ? '已跌破突破 K 低點' : `完成 K 收回 ${orLabel()} 高點內` });
                 bullishBreakout = null;
             }
             if (bearishBreakout && (bar.close >= rangeLow || bar.high > bearishBreakout.high)) {
-                events.push({ time: bar.start + 300000, label: '向下突破失效', detail: '完成 K 返回 OR30 或越過事件 K 高點' });
+                events.push({ time: bar.start + 300000, label: '向下突破失效', detail: `完成 K 返回 ${orLabel()} 或越過事件 K 高點` });
                 bearishBreakout = null;
             }
             if (rangeHigh !== null && bar.close > rangeHigh && bar.volume >= volumeThreshold) {
@@ -660,11 +708,11 @@
         }
         const current = positiveNumber(quote?.lastPrice ?? quote?.closePrice);
         const vwap = window.MarketData.getVwap(quote);
-        const action = window.MarketData.analyzePriceAction({ candles, quote, vwap, now: now.getTime() });
+        const action = window.MarketData.analyzePriceAction({ candles, quote, vwap, now: now.getTime(), openingBars: orBars });
         const latest = bars.at(-1);
         let bullish = bullishBreakout && latest?.close > rangeHigh && current > rangeHigh;
         let bearish = bearishBreakout && latest?.close < rangeLow && current < rangeLow;
-        const quoteSession = quoteTime > now.getTime() + 15000 ? 'stale'
+        const quoteSession = refreshFailed || quoteTime > now.getTime() + 15000 ? 'stale'
             : window.MarketData.getMarketSession(quote, refreshDelay || 30000, now);
         const candleGrace = 300000 + 2 * (refreshDelay || 30000) + 15000;
         const candleFresh = latest && now.getTime() - (latest.start + 300000) <= candleGrace;
@@ -696,12 +744,12 @@
         else if (!bars.length) { title = '尚無已完成 5 分K'; reason = '盤前或資料尚未到達；目前不判斷方向。'; }
         else if (!completeOpening) {
             title = openingLive ? `開盤觀察 · ${openingRead.summary}` : '開盤區間資料不足';
-            reason = openingLive ? `截至 ${timeLabel(new Date(openingRead.latest.start + 300000))} 已完成 ${openingRead.count}/6 根；`
-                + `開盤 ${price(openPrice)}、最新收 ${price(openingRead.latest.close)}、暫定高低 ${price(openingRead.high)}／${price(openingRead.low)}。OR30 尚未完成。`
-                : `六個指定時間槽中已完成 ${openingRead.count} / 6 根；等待連續且新鮮的開盤 K。`;
+            reason = openingLive ? `截至 ${timeLabel(new Date(openingRead.latest.start + 300000))} 已完成 ${openingRead.count}/${orBars} 根；`
+                + `開盤 ${price(openPrice)}、最新收 ${price(openingRead.latest.close)}、暫定高低 ${price(openingRead.high)}／${price(openingRead.low)}。${orLabel()} 尚未完成。`
+                : `${orCountCn()}個指定時間槽中已完成 ${openingRead.count} / ${orBars} 根（尚未完成）；等待連續且新鮮的開盤 K。`;
             tone = 'text-amber-700';
         }
-        else if (!sessionAfterOpening) { title = '等待 09:30 區間完成'; reason = '完整前 30 分鐘區間形成後，才開始檢查區間外的突破。'; tone = 'text-amber-700'; }
+        else if (!sessionAfterOpening) { title = `等待 ${orEnd()} 區間完成`; reason = `完整前 ${orMinutes()} 分鐘區間形成後，才開始檢查區間外的突破。`; tone = 'text-amber-700'; }
         else if (!candleFresh || current === null || !sequenceComplete) {
             title = sequenceGap ? '5 分K 時段不連續 / CHECK LATER' : '資料不足 / CHECK LATER';
             reason = sequenceGap
@@ -724,15 +772,15 @@
                 ? '再次向上突破' : reassessment.pattern;
             $('as-of-time').textContent = `行情截至 ${timeLabel(new Date(quoteTime))}；最新完成K截至 ${timeLabel(new Date(latest.start + 300000))}（台灣時間）`;
             $('structure-pattern').textContent = intraday && intraday.label !== pattern ? `${pattern} · ${intraday.label}` : pattern;
-            $('intraday-evidence').textContent = `盤中新結構：${intraday?.detail || '尚待 OR30 後形成新的已確認高低點或近四根完成K區間。'}`;
+            $('intraday-evidence').textContent = `盤中新結構：${intraday?.detail || `尚待 ${orLabel()} 後形成新的已確認高低點或近四根完成K區間。`}`;
             $('intraday-evidence').textContent += ` ${reassessment.volumeEvidence}`
-                + ` 開盤 ${price(openPrice)}；OR30 ${price(rangeLow)}–${price(rangeHigh)}；現價 ${price(current)}${vwap ? `，${current > vwap ? '高於' : current < vwap ? '低於' : '貼近'} VWAP ${price(vwap)}` : '，VWAP 不可用'}。`
+                + ` 開盤 ${price(openPrice)}；${orLabel()} ${price(rangeLow)}–${price(rangeHigh)}；現價 ${price(current)}${vwap ? `，${current > vwap ? '高於' : current < vwap ? '低於' : '貼近'} VWAP ${price(vwap)}` : '，VWAP 不可用'}。`
                 + (action.falseBreakout ? ' 曾突破後收回區間，等待重新確認。' : '')
                 + (action.resistanceRejection || action.failedGapRecovery ? ' 供給區樣態、阻力或缺口回補受阻；不代表機構活動已獲證實。' : '')
                 + (action.breakdownFailedRetest ? ' 跌破後回測失敗。' : '')
                 + (action.successfulRetest ? ' 突破後回測暫守。' : '');
             const recentEvents = [...events, ...intradayEvents].sort((a, b) => a.time - b.time).slice(-2);
-            $('structure-change').textContent = `09:30 ${hypothesis?.decision || '初判不足'} → 現在 ${title}；${pattern}`
+            $('structure-change').textContent = `${orEnd()} ${hypothesis?.decision || '初判不足'} → 現在 ${title}；${pattern}`
                 + (intraday ? `；目前${intraday.label}` : '')
                 + (recentEvents.length ? `；最近事件 ${recentEvents.map(event => `${timeLabel(new Date(event.time))} ${event.label}`).join(' → ')}` : '；尚無區間後事件');
             $('structure-watch').textContent = reassessment.watch;
@@ -743,7 +791,7 @@
             if (sequenceGap) {
                 $('as-of-time').textContent = `報價截至 ${timeLabel(new Date(quoteTime))}；最新收到的完成 K 截至 ${timeLabel(new Date(latest.start + 300000))}（台灣時間）`;
                 $('structure-pattern').textContent = '近期 K 棒時間不連續，最新方向暫緩判定';
-                $('intraday-evidence').textContent = `已收到 ${bars.length} 根今日完成 K；開盤 ${price(openPrice)}，OR30 ${price(rangeLow)}–${price(rangeHigh)}，最新完成 K 收 ${price(latest.close)}，現價 ${price(current)}。缺失時段不自動補 K，也不推定其間價格。`;
+                $('intraday-evidence').textContent = `已收到 ${bars.length} 根今日完成 K；開盤 ${price(openPrice)}，${orLabel()} ${price(rangeLow)}–${price(rangeHigh)}，最新完成 K 收 ${price(latest.close)}，現價 ${price(current)}。缺失時段不自動補 K，也不推定其間價格。`;
                 $('structure-change').textContent = '已確認的開盤區間保留；缺失時段後的趨勢變化尚無法可靠比較。';
                 $('structure-watch').textContent = '等待後續連續完成 K 再評估；目前報價與已收到的 K 棒仍可查閱。';
                 $('swing-high').textContent = '暫緩更新（近期 K 時間不連續）';
@@ -751,8 +799,8 @@
             } else if (openingLive && !completeOpening) {
                 $('as-of-time').textContent = `報價截至 ${timeLabel(new Date(quoteTime))}；開盤完成 K 截至 ${timeLabel(new Date(openingRead.latest.start + 300000))}`;
                 $('structure-pattern').textContent = openingRead.summary;
-                $('intraday-evidence').textContent = `開盤 ${price(openPrice)}；最新完成 K 收 ${price(openingRead.latest.close)}，暫定高低 ${price(openingRead.high)}／${price(openingRead.low)}；OR30 仍在形成。`;
-                $('structure-change').textContent = `開盤觀察 ${openingRead.count}/6；09:30 後才判 OR30 突破。`;
+                $('intraday-evidence').textContent = `開盤 ${price(openPrice)}；最新完成 K 收 ${price(openingRead.latest.close)}，暫定高低 ${price(openingRead.high)}／${price(openingRead.low)}；${orLabel()} 仍在形成（尚未完成）。`;
+                $('structure-change').textContent = `開盤觀察 ${openingRead.count}/${orBars}（尚未完成）；${orEnd()} 後才判 ${orLabel()} 突破。`;
                 $('structure-watch').textContent = openingRead.states[1] === '跌破警示' ? '觀察能否重新站回開盤價。'
                     : openingRead.states[2] === '反彈受阻' ? '觀察反彈能否站回開盤價。'
                         : openingRead.states[0] === '守住，觀察再攻' ? '觀察第二次上攻能否伴隨量能。'
@@ -763,7 +811,7 @@
         const calculation = [...(hlHistory.key === historyKey ? hlHistory.bars : []), ...bars];
         const indicators = window.MarketData.calculateHlSignals(calculation);
         const reference = valid && afterOpen.length ? window.MarketData.analyzePriceActionGuidance({
-            bars, ema: indicators.ema.at(-1), signals: indicators.signals, period: 5, rangeHigh, rangeLow, currentPrice: current
+            bars, ema: indicators.ema.at(-1), signals: indicators.signals, period: 5, rangeHigh, rangeLow, currentPrice: current, openingBars: orBars
         }) : null;
         renderPriceAction(openingRead, reference, Boolean(openingLive));
         latestChartArgs = [bars, openPrice, openingRead, rangeHigh, rangeLow, current, quoteSession === 'live', symbol, quote.date];
@@ -771,10 +819,10 @@
         renderOpeningVolumeContext(...latestOpeningVolumeArgs);
         renderStructureChart(...latestChartArgs);
         $('event-timeline').innerHTML = rangeHigh !== null
-            ? [`<li data-event-time="09:30">09:30 OR30 完成：${price(rangeHigh)}／${price(rangeLow)}</li>`,
+            ? [`<li data-event-time="${orEnd()}">${orEnd()} ${orLabel()} 完成：${price(rangeHigh)}／${price(rangeLow)}</li>`,
                 ...[...events, ...intradayEvents].sort((a, b) => a.time - b.time)
                     .map(event => `<li data-event-time="${timeLabel(new Date(event.time))}">${timeLabel(new Date(event.time))} ${safeText(event.label)}：${safeText(event.detail)}</li>`)].join('')
-            : openingLive ? `<li>開盤已完成 ${openingRead.count}/6 根：${safeText(openingRead.summary)}。OR30 尚未形成。</li>`
+            : openingLive ? `<li>開盤已完成 ${openingRead.count}/${orBars} 根（尚未完成）：${safeText(openingRead.summary)}。${orLabel()} 尚未形成。</li>`
                 : '<li>等待連續且新鮮的開盤 K 棒。</li>';
 
         const gap = openPrice !== null && prevClose !== null ? openPrice - prevClose : null;
@@ -797,8 +845,8 @@
                     : '目前資料不足；以下開盤與歷史事件僅供參考';
             const gapText = gap !== null ? `${gap >= 0 ? '高於' : '低於'}昨收 ${Math.abs(gap).toFixed(2)} 元（${gapPercent >= 0 ? '+' : ''}${gapPercent.toFixed(2)}%）` : '昨收或開盤價資料不足';
             const firstText = first ? `首根高 ${price(first.high)}／低 ${price(first.low)}；後續已完成 K ${firstLowHeld ? '尚未跌破' : '已跌破'}首根低點 ${price(first.low)}、${firstHighHeld ? '尚未突破' : '已突破'}首根高點 ${price(first.high)}。` : '首根 5 分K 尚未完成。';
-            const volumeText = volumes.length ? `開盤六根量序：${volumes.join(' → ')} 張${lowVolume ? '；末根量低於首根，開盤量能整體收縮' : ''}。` : '開盤量能資料不足。';
-            const closeText = finalOpeningBar ? `最後一根開盤K（${timeLabel(new Date(finalOpeningBar.start))}–09:30）收 ${price(finalOpeningBar.close)}，${finalOpeningBar.close > finalOpeningBar.open ? '收紅' : finalOpeningBar.close < finalOpeningBar.open ? '收綠' : '收平'}。` : '';
+            const volumeText = volumes.length ? `開盤${orCountCn()}根量序：${volumes.join(' → ')} 張${lowVolume ? '；末根量低於首根，開盤量能整體收縮' : ''}。` : '開盤量能資料不足。';
+            const closeText = finalOpeningBar ? `最後一根開盤K（${timeLabel(new Date(finalOpeningBar.start))}–${orEnd()}）收 ${price(finalOpeningBar.close)}，${finalOpeningBar.close > finalOpeningBar.open ? '收紅' : finalOpeningBar.close < finalOpeningBar.open ? '收綠' : '收平'}。` : '';
             $('report-evidence').innerHTML = [
                 `開盤基調：${safeText(gapText)}。`,
                 safeText(firstText),
@@ -812,7 +860,7 @@
                         : '開盤區間尚未出現符合條件的帶量收盤突破，依「結構沒出來就不做」先觀望。'
             ].map(item => `<li>${item}</li>`).join('');
             $('report-main-plan').textContent = !valid ? sequenceGap
-                ? '已觀察的價格與 OR30 保留；等待後續連續完成 K 再更新監控判斷。進場條件另以盤中進場評估為準。'
+                ? `已觀察的價格與 ${orLabel()} 保留；等待後續連續完成 K 再更新監控判斷。進場條件另以盤中進場評估為準。`
                 : '目前沒有可執行的判定；以下策略僅供參考。'
                 : title === 'HIGH RISK / AVOID FOR NOW' ? '目前偏多設定風險較高；等待新的支撐與確認，暫不進場。'
                     : intraday?.kind === 'support_break' || reassessment.pattern === '新盤中突破失效'
@@ -823,15 +871,15 @@
                             ? '開高後仍守開盤價；近期缺少新的突破證據，可稍後再看。這不是轉空或進場訊號，進場條件另以盤中進場評估為準。'
                         : bullish ? '偏多條件已觸發；依原則等待回測確認，不追價。'
                             : bearish ? '偏空條件已觸發；依原則等待反彈受阻確認，不追價。'
-                        : title === 'CONTINUE' ? '新盤中結構值得繼續觀察；原 OR30 突破條件尚未觸發，不把監控結論當進場訊號。'
-                        : '【觀望不進場】先不預設方向，等價格帶量走出 09:00–09:30 區間。';
+                        : title === 'CONTINUE' ? `新盤中結構值得繼續觀察；原 ${orLabel()} 突破條件尚未觸發，不把監控結論當進場訊號。`
+                        : `【觀望不進場】先不預設方向，等價格帶量走出 09:00–${orEnd()} 區間。`;
             const bullGapTarget = prevClose !== null && prevClose > rangeHigh ? `昨收缺口 ${price(prevClose)}` : '昨收缺口不在上方，略過缺口目標';
             $('report-long').textContent = `觸發：已完成 5 分K 收在 ${price(rangeHigh)} 上方，量至少 500 張且不低於開盤均量；再回測 ${price(retestLow)}–${price(rangeHigh)} 守穩才確認。停損參考突破K低點，並把進場風險限制在 1.5%–3%。目標參考 ${bullGapTarget}，延伸 ${price(bullTargetLow)}–${price(bullTargetHigh)}（以區間高估算 +1.5%–2%）。${bullish ? `目前觸發K低點：${price(bullishBreakout.low)}。` : '目前尚未觸發。'}`;
             $('report-short').textContent = `觸發：開盤低於昨收、首根高點未突破；價格回到 ${price(openPrice)} 下方後，已完成 5 分K 帶至少 500 張量收在 ${price(rangeLow)} 下方。停損參考站回首根高點 ${price(first?.high)}；目標參考 ${price(bearTargetLow)}–${price(bearTargetHigh)}（區間低下方約 3%–2%）。${bearish ? `目前觸發K高點：${price(bearishBreakout.high)}。` : '目前尚未觸發。'}`;
             $('report-risk').textContent = '⚠️ 風控與執行紀律：單筆虧損不超過總資金 5%；當日累積停損 2 筆即停止；結構破壞執行停損，不凹單、不留倉隔日沖。這些是 playbook 的規則參考，不是獲利保證。';
         } else {
             $('report-structure').textContent = '開盤區間尚未完整；目前沒有可執行判定';
-            $('report-evidence').innerHTML = '<li>等待六個唯一的已完成開盤K棒。</li>';
+            $('report-evidence').innerHTML = `<li>等待${orCountCn()}個唯一的已完成開盤K棒。</li>`;
             $('report-main-plan').textContent = '目前資料不足；策略文字僅供參考。';
             $('report-long').textContent = '等待完整開盤區間。';
             $('report-short').textContent = '等待完整開盤區間。';
@@ -840,7 +888,7 @@
         $('candle-rows').innerHTML = bars.length ? bars.map(bar => {
             const part = taipeiParts(new Date(bar.start));
             const minuteOfDay = Number(part.hour) * 60 + Number(part.minute);
-            const section = minuteOfDay < 570 ? '開盤30分' : '區間後';
+            const section = minuteOfDay < 540 + orMinutes() ? `開盤${orMinutes()}分` : '區間後';
             return `<tr class="border-b border-slate-100"><td class="py-2 text-left font-mono">${timeLabel(new Date(bar.start))}</td><td>${price(bar.open)}</td><td>${price(bar.high)}</td><td>${price(bar.low)}</td><td>${price(bar.close)}</td><td>${Math.round(bar.volume).toLocaleString('en-US')}</td><td class="text-left text-slate-500">${section}</td></tr>`;
         }).join('') : '<tr><td colspan="7" class="py-5 text-center text-slate-400">尚無今日已完成K棒</td></tr>';
     }
@@ -897,10 +945,12 @@
             if (!quoteResponse.ok) throw new Error(`Fugle quote HTTP ${quoteResponse.status}`);
             if (!candleResponse.ok) throw new Error(`Fugle 5分K HTTP ${candleResponse.status}`);
             const [quote, candles] = await Promise.all([quoteResponse.json(), candleResponse.json()]);
+            refreshFailed = false;
             render(quote, candles, new Date(), symbol, Date.now());
             void loadHlHistory(apiKey, symbol, quote.date);
             $('setup-required').classList.add('hidden');
         } catch (error) {
+            refreshFailed = true;
             $('source-status').textContent = `資料讀取失敗：${error.message}`;
             if (/HTTP 401|HTTP 403/.test(error.message)) $('setup-required').classList.remove('hidden');
             $('structure-title').textContent = '資料讀取失敗 / CHECK LATER';
@@ -938,6 +988,12 @@
         timer = setInterval(refresh, delay);
     }
     $('refresh-button').addEventListener('click', refresh);
+    $('or-window-30').addEventListener('click', () => setOrWindow(30));
+    $('or-window-60').addEventListener('click', () => setOrWindow(60));
+    window.addEventListener('storage', event => {
+        if (event.key === OR_WINDOW_KEY) setOrWindow(event.newValue === '60' ? 60 : 30);
+    });
+    syncOrWindowUi();
     refresh();
     ensureRefresh();
     window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
