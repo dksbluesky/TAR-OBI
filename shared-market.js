@@ -1830,8 +1830,10 @@
                 messages[index] += ` 此條保留價位證據，本次以第 ${primaryRule + 1} 條為主判讀。`;
             });
         }
+        const recoveredOpen = (lossBar || lostOpen) && latest.close >= openPrice;
         const summary = states[1] === '跌破警示' ? '先漲後失守開盤價，偏多假設受損'
             : states[2] === '反彈受阻' ? '先跌後反彈受阻，短線偏弱'
+                : recoveredOpen ? '曾跌破開盤價，已收復'
                 : gentleRise ? '緩升且價量配合，等待延續確認'
                     : heldOpen ? '首根收漲、後續回檔守住開盤價，觀察第二次上攻'
                         : beganUp ? '首根偏強，等待回落測試'

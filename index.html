@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TAR-OBI 盤中儀表板</title>
-  <script src="./shared-market.js?v=opening-rule-evidence-20261209"></script>
+  <script src="./shared-market.js?v=or60-freshness-20261224"></script>
   <script src="./candle-inspector.js?v=20261201"></script>
   <script src="./bridge-loader.js"></script>
   <script src="./cloud-bridge.js"></script>
@@ -122,6 +122,7 @@
   const orLabel = () => orBars === 12 ? 'OR60' : 'OR30';
   const orEnd = () => orBars === 12 ? '10:00' : '09:30';
   let lastRenderArgs = null;
+  let refreshFailed = false;
   function syncOrWindowUi() {
     $('opening-title').textContent = '09:00–' + orEnd() + ' 開盤觀察';
     $('or-window-30').setAttribute('aria-pressed', String(orBars === 6));
@@ -395,7 +396,7 @@
     const now = Date.now();
     const quoteTime = MarketData.timestampToMs(quote?.lastUpdated || quote?.lastTrade?.time || quote?.closeTime);
     const asOf = Math.min(now, quoteTime || 0);
-    const session = MarketData.getMarketSession(quote, refreshMs, new Date(now));
+    const session = refreshFailed ? 'stale' : MarketData.getMarketSession(quote, refreshMs, new Date(now));
     const today = barsFrom(candlePayload).filter(bar => bar.date === quote.date && bar.start + 300000 <= asOf);
     const history = barsFrom(historicalPayload).filter(bar => bar.date < quote.date);
     const completedOpening = Array.from({ length: orBars }, (_, i) => today.find(bar => bar.start === Date.parse(quote.date + 'T09:00:00+08:00') + i * 300000));
@@ -512,10 +513,12 @@
       if (!quoteResponse.ok || !candleResponse.ok) throw new Error('Fugle 回應 ' + (!quoteResponse.ok ? quoteResponse.status : candleResponse.status));
       const [quote, candles] = await Promise.all([quoteResponse.json(), candleResponse.json()]);
       const historical = historyCache.symbol === symbol && historyCache.date === quote.date ? historyCache.payload : null;
+      refreshFailed = false;
       render(quote, candles, historical);
       setStatus(symbol + ' · 已取得 Fugle ' + quote.date + ' 行情' + (historical ? '；前日 K 已載入。' : '；前日 K 待載入。'), 'ok');
       void loadHistory(key, symbol, quote.date);
     } catch (error) {
+      refreshFailed = true;
       if (snapshot) {
         $('market-session').textContent = 'STALE';
         $('overall-message').textContent = '本次更新失敗；下方保留上次資料供回顧，不能視為即時判讀。';

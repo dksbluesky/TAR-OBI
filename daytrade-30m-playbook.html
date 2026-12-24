@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Intraday Market Structure | TAR-OBI</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="./shared-market.js?v=opening-rule-evidence-20261209"></script>
+    <script src="./shared-market.js?v=or60-freshness-20261224"></script>
     <script src="./candle-inspector.js?v=20261201"></script>
     <meta name="theme-color" content="#4338ca">
     <style>body{font-family:Inter,sans-serif}</style>
@@ -167,6 +167,7 @@
     const orMinutes = () => orBars * 5;
     const orCountCn = () => orBars === 12 ? '十二' : '六';
     let lastRenderArgs = null;
+    let refreshFailed = false;
     function syncOrWindowUi() {
         $('or-subtitle').textContent = `開盤 ${orMinutes()} 分鐘逐根觀察 · ${orEnd()} 後重新評估盤中趨勢`;
         $('or-boundary').innerHTML = `<strong>資料與判讀界線：</strong>使用此網域已保存的 Fugle 設定，或在下方臨時輸入；只讀取報價及 5 分K（含前日資料預熱 EMA20），不會下單。前 ${orMinutes()} 分鐘區間必須等 ${orEnd()} 結束後才完整，突破只從 ${orEnd()} 之後的已完成 K 棒判讀。初判與盤中重新評估都是觀察資訊，不代表進場指示或獲利保證。`;
@@ -197,7 +198,7 @@
             try { localStorage.setItem?.(OR_WINDOW_KEY, String(minutes)); } catch (_error) {}
         }
         syncOrWindowUi();
-        if (lastRenderArgs) render(...lastRenderArgs);
+        if (lastRenderArgs) render(lastRenderArgs[0], lastRenderArgs[1], new Date(), lastRenderArgs[3], lastRenderArgs[4]);
     }
 
     function taipeiParts(date) {
@@ -711,7 +712,7 @@
         const latest = bars.at(-1);
         let bullish = bullishBreakout && latest?.close > rangeHigh && current > rangeHigh;
         let bearish = bearishBreakout && latest?.close < rangeLow && current < rangeLow;
-        const quoteSession = quoteTime > now.getTime() + 15000 ? 'stale'
+        const quoteSession = refreshFailed || quoteTime > now.getTime() + 15000 ? 'stale'
             : window.MarketData.getMarketSession(quote, refreshDelay || 30000, now);
         const candleGrace = 300000 + 2 * (refreshDelay || 30000) + 15000;
         const candleFresh = latest && now.getTime() - (latest.start + 300000) <= candleGrace;
@@ -944,10 +945,12 @@
             if (!quoteResponse.ok) throw new Error(`Fugle quote HTTP ${quoteResponse.status}`);
             if (!candleResponse.ok) throw new Error(`Fugle 5分K HTTP ${candleResponse.status}`);
             const [quote, candles] = await Promise.all([quoteResponse.json(), candleResponse.json()]);
+            refreshFailed = false;
             render(quote, candles, new Date(), symbol, Date.now());
             void loadHlHistory(apiKey, symbol, quote.date);
             $('setup-required').classList.add('hidden');
         } catch (error) {
+            refreshFailed = true;
             $('source-status').textContent = `資料讀取失敗：${error.message}`;
             if (/HTTP 401|HTTP 403/.test(error.message)) $('setup-required').classList.remove('hidden');
             $('structure-title').textContent = '資料讀取失敗 / CHECK LATER';
