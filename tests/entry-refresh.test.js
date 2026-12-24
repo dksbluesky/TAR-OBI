@@ -35,8 +35,8 @@ assert.match(
 );
 assert.match(
     html,
-    /const completedSnapshot = render\(\);\s*if \(completedRefresh\) \{\s*const linked = window\.TarObiBridge\?\.getLinkedBridge\?\.\(\);\s*const monitorState = window\.TarObiBridgeMonitor\?\.captureCompletedAssessment\(completedSnapshot\);\s*window\.TarObiAssessmentJournal\?\.recordCompletedAssessment\(completedSnapshot, linked, monitorState\);\s*\}/,
-    'a completed fetch renders first, journals the raw linked snapshot, and then writes it through the bridge monitor'
+    /const completedSnapshot = render\(\);\s*const linked = window\.TarObiBridge\?\.getLinkedBridge\?\.\(\);\s*if \(completedRefresh \|\| linked\?\.ticker === '006208'\)[\s\S]*?captureCompletedAssessment\(completedSnapshot\)[\s\S]*?if \(completedRefresh\) window\.TarObiAssessmentJournal\?\.recordCompletedAssessment/,
+    'completed fetch is captured and journaled; strict monitor also receives failed refreshes'
 );
 
 console.log('entry refresh tests passed');

@@ -42,6 +42,15 @@
         };
     }
 
+    // Read the same public portfolio as the cloud worker, without updating the user's caches.
+    async function readCurrentZone(symbol, fetcher = root.fetch) {
+        const response = await fetcher('https://raw.githubusercontent.com/dksbluesky/ETF_DCA-plan/main/portfolio-data.json', {
+            cache:'no-store', signal:AbortSignal.timeout(6000)
+        });
+        if (!response.ok) throw new Error('Current Active Zone unavailable');
+        const zone = appliedManualZone(await response.json(),symbol);
+        return {...zone.activeZone,appliedAt:zone.appliedAt};
+    }
     function validLink(link) {
         return link?.version === 1 && link.source === SOURCE && validSymbol(link.ticker)
             && validZone(link.activeZone) && link.zoneMode === 'manual_reassessment'
@@ -125,5 +134,5 @@
     }
 
     return Object.freeze({ STORAGE_KEY, ETF_CACHE_BACKUP_KEY, PORTFOLIO_URL,
-        appliedManualZone, isLink: validLink, load, clear, sync });
+        appliedManualZone, readCurrentZone, isLink: validLink, load, clear, sync });
 });

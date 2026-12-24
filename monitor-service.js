@@ -48,6 +48,7 @@ globalThis.window = globalThis;
 require('./shared-market.js');
 const bridgeLoader = require('./bridge-loader.js');
 const bridgeMonitor = require('./bridge-monitor.js');
+const repoZone = require('./repo-zone-link.js');
 delete globalThis.window;
 
 let activeRecord = null;
@@ -93,6 +94,10 @@ function buildSnapshot(record, quote, candles) {
         session,
         tar,
         obi,
+        ...(record.bridge.ticker === '006208' ? {openingContext:{
+            previousClose:quote?.previousClose,openPrice:quote?.openPrice,
+            openTime:quote?.openTime,marketDate:quote?.date,candles
+        }} : {}),
         entryBasis: record.settings?.entryBasis || 'combined',
         invalidationBasis: record.settings?.invalidationBasis || 'match',
         volumeQuality: volumeQuality.quality,
@@ -281,6 +286,11 @@ function createMonitorService(options = {}) {
             updatedAt: config.now().toISOString(),
             completedAt: status === 'COMPLETED' ? config.now().toISOString() : record.bridge.lifecycle?.completedAt || null
         };
+        if (record.bridge.ticker === '006208') record.bridge.notificationState = {
+            ...(record.bridge.notificationState || {}),
+            continuousValidity:bridgeMonitor.strictValidity(null,false,null,null),
+            entryConfirmation:{status:'NONE',consecutiveCount:0,confirmedAt:null}
+        };
         record.updatedAt = config.now().toISOString();
         save();
         return record;
@@ -306,8 +316,19 @@ function createMonitorService(options = {}) {
         if (!record || record.bridge.lifecycle?.status !== 'ACTIVE') return { skipped: true };
         const previous = jsonClone(record.bridge);
         const initialEvaluation = !previous.monitorResult?.evaluatedAt;
-        const data = market || await fetchMarket(record);
-        const snapshot = config.buildSnapshotImpl(record, data.quote, data.candles);
+        const strict = record.bridge.ticker === '006208';
+        let data;
+        try { data = market || await fetchMarket(record); }
+        catch (error) { if (!strict) throw error; data = {}; }
+        const snapshot = data.quote ? config.buildSnapshotImpl(record, data.quote, data.candles) : {complete:false,ticker:record.bridge.ticker};
+        if (strict) {
+            snapshot.complete = snapshot.complete && Array.isArray(data.candles?.data)
+                && data.quote?.symbol === record.bridge.ticker && data.candles?.symbol === record.bridge.ticker;
+            snapshot.verifiedZone = market ? market.verifiedZone || null
+                : await repoZone.readCurrentZone(record.bridge.ticker,config.fetchImpl).catch(()=>null);
+            snapshot.confirmationSettings = {entryBasis:record.settings?.entryBasis || 'combined',
+                invalidationBasis:record.settings?.invalidationBasis || 'match'};
+        }
         serviceStorage.useBridge(record.bridge);
         activeRecord = record;
         bridgeMonitor.reconcileLinkedLifecycle(config.now());

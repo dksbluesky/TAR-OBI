@@ -9,11 +9,11 @@
     <script src="./shadow-risk-reward.js?v=nearby-reference-targets-20261201"></script>
     <script src="./bridge-loader.js"></script>
     <script src="./cloud-bridge.js"></script>
-    <script src="./repo-zone-link.js"></script>
+    <script src="./repo-zone-link.js?v=strict-20261224"></script>
     <script src="./assessment-journal.js"></script>
     <script src="./mobile-support.js"></script>
     <script src="./background-monitor-client.js"></script>
-    <script src="./bridge-monitor.js"></script>
+    <script src="./bridge-monitor.js?v=strict-20261224"></script>
     <meta name="theme-color" content="#2563eb">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="apple-touch-icon" href="./icons/icon-192.png">
@@ -324,11 +324,16 @@
         return new Date(value).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false });
     }
 
+    let currentVerifiedZone = null;
+    let strictZoneCheckedAt = 0;
     function renderFinalAction(assessment, linkedBridge, price, tick, pricesActionable, session) {
         const fallback = { action: 'DO_NOT_ENTER', reason: 'No valid Active Zone', zoneInvalid: false, zoneInvalidation: null, linked: Boolean(linkedBridge) };
         const repoZoneLink = window.TarObiRepoZone?.isLink?.(linkedBridge) === true;
-        const savedRepoLink = repoZoneLink || window.TarObiCloudBridge?.isVerified?.(linkedBridge?.bridgeId)
-            ? null : window.TarObiRepoZone?.load?.(linkedBridge?.ticker);
+        const strict = linkedBridge?.ticker === '006208' && !repoZoneLink;
+        const verifiedZone = strict && Date.now()-strictZoneCheckedAt <= 45000 ? currentVerifiedZone : null;
+        const strictZoneOK = !strict || window.TarObiBridgeMonitor?.strictZoneMatches?.(linkedBridge,verifiedZone);
+        const savedRepoLink = strict && verifiedZone ? {activeZone:verifiedZone,syncedAt:strictZoneCheckedAt}
+            : repoZoneLink ? null : window.TarObiRepoZone?.load?.(linkedBridge?.ticker);
         const zoneMismatch = linkedBridge && savedRepoLink && linkedBridge.activeZone
             && Number.isFinite(Number(linkedBridge.activeZone.low))
             && Number.isFinite(Number(linkedBridge.activeZone.high))
@@ -337,12 +342,19 @@
         const mismatchWarning = document.getElementById('zone-sync-mismatch');
         mismatchWarning.classList.toggle('hidden', !zoneMismatch);
         mismatchWarning.textContent = zoneMismatch
-            ? `Active Zone 不一致：目前 Bridge ${Number(linkedBridge.activeZone.low).toFixed(2)}–${Number(linkedBridge.activeZone.high).toFixed(2)}；ETF_DCA GitHub ${Number(savedRepoLink.activeZone.low).toFixed(2)}–${Number(savedRepoLink.activeZone.high).toFixed(2)}（上次同步 ${repoZoneTime(savedRepoLink.syncedAt)}）。本頁 Final Action 仍依原 Bridge 計算。`
+            ? `Active Zone 不一致：目前 Bridge ${Number(linkedBridge.activeZone.low).toFixed(2)}–${Number(linkedBridge.activeZone.high).toFixed(2)}；ETF_DCA GitHub ${Number(savedRepoLink.activeZone.low).toFixed(2)}–${Number(savedRepoLink.activeZone.high).toFixed(2)}（上次同步 ${repoZoneTime(savedRepoLink.syncedAt)}）。${strict ? "Final Action 已暫停確認，請同步 Entry Watch。" : "本頁 Final Action 仍依原 Bridge 計算。"}`
             : '';
         const basePresentation = window.TarObiBridgeMonitor?.finalActionContext?.(linkedBridge, assessment.state, price, session) || fallback;
         const repoOutsideZone = repoZoneLink && session === 'live' && Number.isFinite(price)
             && (price < linkedBridge.activeZone.low - 1e-9 || price > linkedBridge.activeZone.high + 1e-9);
-        const presentation = repoOutsideZone
+        const proof = linkedBridge?.notificationState?.continuousValidity?.proof;
+        const strictSettingsOK = !strict || (proof?.zoneAppliedAt === verifiedZone?.appliedAt
+            && document.getElementById('entry-basis').value === 'combined'
+            && document.getElementById('invalidation-basis').value === 'match'
+            && window.TarObiBridgeMonitor?.continuityDurationSeconds?.() === 90);
+        const presentation = strict && (!strictZoneOK || !strictSettingsOK) && assessment.state === 'ENTRY CONDITIONS MET' && !basePresentation.zoneInvalid
+            ? {...basePresentation,action:'WAIT',reason:'Waiting for current Active Zone and strict 90-second confirmation.'}
+            : repoOutsideZone
             ? { ...basePresentation, action: 'DO_NOT_ENTER', reason: '現價不在 ETF_DCA GitHub Active Zone 內。' }
             : repoZoneLink && session === 'live' && assessment.state === 'ENTRY CONDITIONS MET'
                 ? { ...basePresentation, action: 'WAIT', reason: 'ETF_DCA GitHub Active Zone 已同步；尚無 Entry Watch 即時監控確認。' }
@@ -734,7 +746,12 @@
         if (fetching) return;
         const settings = querySettings();
         if (!settings.apiKey || !settings.symbol || settings.source !== 'fugle') {
-            quoteData = null; metrics = null; candleData = null; render(); return;
+            quoteData = null; metrics = null; candleData = null;
+            currentVerifiedZone = null; strictZoneCheckedAt = 0;
+            const snapshot = render();
+            if (window.TarObiBridge?.getLinkedBridge?.()?.ticker === '006208')
+                window.TarObiBridgeMonitor?.captureCompletedAssessment(snapshot);
+            return;
         }
         let completedRefresh = false;
         fetching = true;
@@ -745,13 +762,21 @@
             const quoteRequest = fetch(`${API_BASE}/stock/intraday/quote/${settings.symbol}`, { headers, cache: 'no-store' });
             const candleRequest = fetch(`${API_BASE}/stock/intraday/candles/${settings.symbol}?timeframe=5`, { headers, cache: 'no-store' })
                 .catch(error => { console.warn('[Entry Assessment] Candles unavailable', error); return null; });
-            const [response, candleResponse] = await Promise.all([quoteRequest, candleRequest]);
+            const linked = window.TarObiBridge?.getLinkedBridge?.();
+            const zoneRequest = linked?.ticker === '006208'
+                ? window.TarObiRepoZone.readCurrentZone(settings.symbol).catch(()=>null)
+                : Promise.resolve(null);
+            const [response, candleResponse, verifiedZone] = await Promise.all([quoteRequest, candleRequest, zoneRequest]);
+            currentVerifiedZone = verifiedZone;
+            strictZoneCheckedAt = verifiedZone ? Date.now() : 0;
             if (!response.ok) throw new Error(`Quote HTTP ${response.status}`);
             const nextQuote = await response.json();
             if (candleResponse?.ok) candleData = await candleResponse.json();
             else { candleData = null; if (candleResponse) console.warn(`[Entry Assessment] Candles HTTP ${candleResponse.status}`); }
             const nextTimestamp = MarketData.timestampToMs(nextQuote?.lastUpdated || nextQuote?.lastTrade?.time || nextQuote?.closeTime);
-            if (acceptedTimestamp && nextTimestamp && nextTimestamp < acceptedTimestamp) return;
+            if (acceptedTimestamp && nextTimestamp && nextTimestamp < acceptedTimestamp) {
+                quoteData = null; metrics = null; candleData = null; return;
+            }
             quoteData = nextQuote;
             acceptedTimestamp = nextTimestamp || acceptedTimestamp;
             const askPrints = Number(quoteData.total?.tradeVolumeAtAsk) || 0;
@@ -762,15 +787,24 @@
             completedRefresh = true;
         } catch (error) {
             console.error('[Entry Assessment]', error);
-            quoteData = null; metrics = null; candleData = null;
+            quoteData = null; metrics = null; candleData = null; currentVerifiedZone = null; strictZoneCheckedAt = 0;
         } finally {
             fetching = false;
             document.getElementById('refresh-button').disabled = false;
             const completedSnapshot = render();
-            if (completedRefresh) {
-                const linked = window.TarObiBridge?.getLinkedBridge?.();
+            const linked = window.TarObiBridge?.getLinkedBridge?.();
+            if (completedRefresh || linked?.ticker === '006208') {
+                const strict = linked?.ticker === '006208';
+                if (strict) {
+                    completedSnapshot.complete = completedRefresh && completedSnapshot.complete && Array.isArray(candleData?.data)
+                        && quoteData?.symbol === settings.symbol && candleData?.symbol === settings.symbol;
+                    completedSnapshot.verifiedZone = currentVerifiedZone;
+                    completedSnapshot.confirmationSettings = {entryBasis:document.getElementById('entry-basis').value,
+                        invalidationBasis:document.getElementById('invalidation-basis').value};
+                }
                 const monitorState = window.TarObiBridgeMonitor?.captureCompletedAssessment(completedSnapshot);
-                window.TarObiAssessmentJournal?.recordCompletedAssessment(completedSnapshot, linked, monitorState);
+                if (completedRefresh) window.TarObiAssessmentJournal?.recordCompletedAssessment(completedSnapshot, linked, monitorState);
+                if (strict) render();
             }
             ensureRefreshTimer(MarketData.getMarketSession(quoteData, settings.interval * 1000));
         }
@@ -892,6 +926,13 @@
         render(); fetchData();
         checkBridgeUpdate();
         ensureRefreshTimer('unavailable');
+        // A lost refresh must not leave a prior BUY NOW displayed indefinitely.
+        setInterval(() => {
+            const linked = window.TarObiBridge?.getLinkedBridge?.();
+            if (linked?.ticker === '006208' && document.getElementById('final-action-title')?.textContent.includes('BUY NOW')
+                && (!window.TarObiBridgeMonitor.strictLive(linked,linked.notificationState?.continuousValidity)
+                    || Date.now()-strictZoneCheckedAt > 45000)) render();
+        },1000);
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden && !checkBridgeUpdate()) fetchData();
         });

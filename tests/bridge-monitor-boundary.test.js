@@ -16,7 +16,7 @@ function storageWith(bridge) {
 const bridge = {
     version: '1.0',
     bridgeId: 'boundary-001',
-    ticker: '006208',
+    ticker: '00692',
     createdAt: '2026-07-27T02:00:00.000Z',
     sourceApplication: 'ETF_DCA-plan',
     marketTimeframe: '1d',
@@ -63,7 +63,7 @@ monitor.mount({
 
 const incomplete = {
     complete: false,
-    ticker: '006208',
+    ticker: '00692',
     evaluatedAt: '2026-07-27T02:01:00.000Z',
     assessment: { state: 'WAIT FOR CONFIRMATION' }
 };
@@ -73,7 +73,7 @@ assert.equal(JSON.parse(storage.getItem(STORAGE_KEY)).monitorResult, null);
 function unavailable(time) {
     return {
         complete: true,
-        ticker: '006208',
+        ticker: '00692',
         evaluatedAt: time,
         currentPrice: null,
         assessment: {

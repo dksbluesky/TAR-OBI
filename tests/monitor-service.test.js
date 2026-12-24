@@ -18,7 +18,7 @@ function bridge() {
     return {
         version: '1.0',
         bridgeId: 'bridge-001',
-        ticker: '006208',
+        ticker: '00692',
         createdAt: '2026-07-27T02:00:00.000Z',
         sourceApplication: 'ETF_DCA-plan',
         marketTimeframe: '1d',

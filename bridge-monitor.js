@@ -509,7 +509,61 @@
         ].includes(state)) return 'LEFT — STARTER';
         return 'NO ENTRY MODE';
     }
-    function finalActionContext(bridge, assessmentState, currentPrice, marketSession) {
+    // The 006208 linked App and cloud Shadow require actual 30s samples, not elapsed time alone.
+    const STRICT_TICKER = '006208';
+    const STRICT_INTERVAL_MS = 30000;
+    const STRICT_FRESH_MS = 45000;
+    const STRICT_VERSION = 'strict-30s-90s-v1';
+    function strictRequired(bridge) { return String(bridge?.ticker) === STRICT_TICKER; }
+    function strictFingerprint(bridge, zone, settings) {
+        return JSON.stringify([bridge.bridgeId, bridge.lifecycle?.expiresAt, bridge.activeZone, bridge.zoneMode, bridge.entryMode,
+            bridge.invalidationLevel, bridge.starterEligible, bridge.starterExecuted, bridge.starterRisk,
+            bridge.extensions?.marketContextV1, zone?.appliedAt, settings?.entryBasis, settings?.invalidationBasis, 90]);
+    }
+    function strictZoneMatches(bridge, zone) {
+        return Boolean(zone && Number.isFinite(zone.low) && Number.isFinite(zone.high)
+            && typeof zone.appliedAt === 'string' && Number.isFinite(Date.parse(zone.appliedAt))
+            && Math.abs(zone.low - Number(bridge?.activeZone?.low)) < 1e-8
+            && Math.abs(zone.high - Number(bridge?.activeZone?.high)) < 1e-8);
+    }
+    function strictValidity(previous, eligible, evaluatedAt, observation) {
+        const reset = reason => ({status:'NONE',startedAt:null,durationSeconds:90,elapsedSeconds:0,liveAt:null,reason,proof:null});
+        const quoteMs = Date.parse(evaluatedAt), observedAt = Number(observation?.observedAt);
+        const slot = Number(observation?.slot), fingerprint = observation?.fingerprint;
+        if (!eligible || !fingerprint || !Number.isFinite(quoteMs) || !Number.isFinite(observedAt)
+            || !Number.isFinite(slot) || slot % STRICT_INTERVAL_MS !== 0
+            || observedAt < slot || observedAt - slot >= STRICT_INTERVAL_MS
+            || quoteMs > observedAt || observedAt - quoteMs > STRICT_FRESH_MS)
+            return reset('A required live condition or fresh sample failed.');
+        const p = previous?.proof;
+        const same = p?.version === STRICT_VERSION && p.fingerprint === fingerprint;
+        // Additional observations within a slot cannot advance confirmation. A failing sample resets it.
+        if (same && slot === p.slot) {
+            if (quoteMs < p.quoteMs) return reset('Out-of-order quote.');
+            return previous;
+        }
+        if (same && quoteMs <= p.quoteMs) return reset('Distinct advancing quote required.');
+        const consecutive = same && slot-p.slot === STRICT_INTERVAL_MS
+            && observedAt > p.observedAt && observedAt-p.observedAt <= STRICT_FRESH_MS
+            && quoteMs-p.quoteMs > 0 && quoteMs-p.quoteMs <= STRICT_FRESH_MS;
+        const startSlot = consecutive ? p.startSlot : slot;
+        const startQuoteMs = consecutive ? p.startQuoteMs : quoteMs;
+        const elapsedSeconds = Math.max(0, Math.floor(Math.min(slot-startSlot, quoteMs-startQuoteMs)/1000));
+        const live = elapsedSeconds >= 90;
+        return {status:live?'LIVE':'PENDING',startedAt:new Date(startQuoteMs).toISOString(),durationSeconds:90,
+            elapsedSeconds,liveAt:live?(consecutive && previous.liveAt || evaluatedAt):null,reason:null,
+            proof:{version:STRICT_VERSION,fingerprint,slot,observedAt,quoteMs,startSlot,startQuoteMs}};
+    }
+    function strictLive(bridge, validity, now = Date.now()) {
+        const p = validity?.proof;
+        return validity?.status === 'LIVE' && p?.version === STRICT_VERSION
+            && bridge?.lifecycle?.status === 'ACTIVE' && Date.parse(bridge.lifecycle.expiresAt)>now
+            && p.fingerprint === strictFingerprint(bridge,{appliedAt:p.zoneAppliedAt},{entryBasis:p.entryBasis,invalidationBasis:p.invalidationBasis})
+            && now >= p.observedAt && now-p.observedAt <= STRICT_FRESH_MS
+            && now >= p.quoteMs && now-p.quoteMs <= STRICT_FRESH_MS
+            && p.slot-p.startSlot >= 90000 && p.quoteMs-p.startQuoteMs >= 90000;
+    }
+    function finalActionContext(bridge, assessmentState, currentPrice, marketSession, now = Date.now()) {
         const normalizedAssessment = normalizeState(assessmentState);
         const linked = Boolean(bridge);
         const noValidZone = linkedZoneUnavailable(bridge);
@@ -519,7 +573,11 @@
             && Number.isFinite(Number(currentPrice))
             && zoneInvalidation !== null
             && Number(currentPrice) < zoneInvalidation - 1e-9;
-        const live = bridge?.notificationState?.continuousValidity?.status === 'LIVE';
+        const validity = bridge?.notificationState?.continuousValidity;
+        const live = strictRequired(bridge) ? strictLive(bridge, validity, Number(now))
+            && linkedZoneGateEligible(bridge,{currentPrice})
+            && Number(currentPrice)>=Number(bridge.activeZone.low)
+            && Number(currentPrice)<=Number(bridge.activeZone.high) : validity?.status === 'LIVE';
 
         if (noValidZone) {
             return Object.freeze({
@@ -656,6 +714,8 @@
             ).trim();
             return `Unavailable — ${reason}`;
         }
+        if (validity?.status === 'LIVE' && validity.proof && Date.now()-validity.proof.observedAt > STRICT_FRESH_MS)
+            return 'Confirmation expired — fresh market data required';
         if (validity?.status === 'LIVE') return 'Suggested Buy — LIVE';
         if (validity?.status === 'PENDING') return `Confirmation pending — ${validity.elapsedSeconds || 0} / ${validity.durationSeconds || DEFAULT_CONTINUITY_SECONDS} seconds`;
         if (validity?.status === 'EXPIRED' && validity?.reason === 'price outside bridged Zone') return 'EXPIRED — price outside bridged Zone';
@@ -1650,6 +1710,17 @@
             };
         }
 
+        const strict = strictRequired(current);
+        const resetStrict = reason => {
+            const validity = strictValidity(null, false, null, null);
+            validity.reason = reason;
+            const updated = {...current, notificationState:{...(current.notificationState || {}),
+                continuousValidity:validity, entryConfirmation:{status:ENTRY_CONFIRMATION_STATUS.NONE,consecutiveCount:0,confirmedAt:null}}};
+            if (JSON.stringify(updated) !== raw) commitIfUnchanged(raw, updated);
+            bridgeApi?.refreshLinkedBridge?.();
+            refreshUi();
+            return {written:false,notified:false,reason};
+        };
         const previousState =
             current
                 .monitorResult
@@ -1663,6 +1734,7 @@
             );
 
         if (!result) {
+            if (strict) return resetStrict('incomplete-assessment');
             return {
                 written: false,
                 notified: false,
@@ -1684,6 +1756,16 @@
                 result.evaluatedAt
             );
 
+        const previousProof = current.notificationState?.continuousValidity?.proof;
+        const currentSlot = Math.floor(+clock / STRICT_INTERVAL_MS) * STRICT_INTERVAL_MS;
+        const strictInputsOK = !strict || (strictZoneMatches(current, snapshot?.verifiedZone)
+            && snapshot?.marketSession === 'live' && continuityDurationSeconds() === 90
+            && snapshot?.confirmationSettings?.entryBasis === 'combined'
+            && snapshot?.confirmationSettings?.invalidationBasis === 'match'
+            && Number.isFinite(nextEvaluation) && nextEvaluation <= +clock
+            && +clock-nextEvaluation <= STRICT_FRESH_MS);
+        if (strict && !strictInputsOK && (!Number.isFinite(nextEvaluation) || nextEvaluation <= storedEvaluation))
+            return resetStrict('strict-inputs-unavailable-or-changed');
         if (
             Number.isFinite(
                 storedEvaluation
@@ -1694,6 +1776,8 @@
             && nextEvaluation
                 <= storedEvaluation
         ) {
+            if (strict && (currentSlot !== previousProof?.slot || nextEvaluation < storedEvaluation))
+                return resetStrict('stale-assessment');
             return {
                 written: false,
                 notified: false,
@@ -1744,11 +1828,19 @@
 
         const zoneGateEligible = linkedZoneGateEligible(current, result);
         const outsideBridgedZone = priceOutsideBridgedZone(current, result);
-        const continuousEligible = zoneGateEligible && result.assessmentState === ENTRY_STATE;
+        const continuousEligible = zoneGateEligible && result.assessmentState === ENTRY_STATE
+            && (!strict || (strictInputsOK && !outsideBridgedZone && Number(result.currentPrice) >= Number(current.activeZone.low)
+                && Number(result.currentPrice) <= Number(current.activeZone.high)));
         const previousContinuous = notificationState.continuousValidity || null;
-        const nextContinuous = outsideBridgedZone
+        const nextContinuous = outsideBridgedZone && strictInputsOK
             ? expiredContinuousValidity()
-            : advanceContinuousValidity(previousContinuous, continuousEligible, result.evaluatedAt);
+            : strict ? strictValidity(previousContinuous, continuousEligible, result.evaluatedAt, {
+                observedAt:+clock,slot:currentSlot,
+                fingerprint:strictInputsOK ? strictFingerprint(current,snapshot.verifiedZone,snapshot.confirmationSettings) : null
+            }) : advanceContinuousValidity(previousContinuous, continuousEligible, result.evaluatedAt);
+        if (strict && nextContinuous.proof) nextContinuous.proof = {...nextContinuous.proof,
+            zoneAppliedAt:snapshot.verifiedZone.appliedAt,entryBasis:snapshot.confirmationSettings.entryBasis,
+            invalidationBasis:snapshot.confirmationSettings.invalidationBasis};
         const nextConfirmation = advanceEntryConfirmation(
             previousConfirmation,
             continuousEligible ? result.assessmentState : 'WAIT_FOR_CONFIRMATION',
@@ -1988,7 +2080,9 @@
 
         const updated = {
             ...current,
-
+            ...(strictRequired(current) ? {notificationState:{...(current.notificationState || {}),
+                continuousValidity:strictValidity(null,false,null,null),
+                entryConfirmation:{status:ENTRY_CONFIRMATION_STATUS.NONE,consecutiveCount:0,confirmedAt:null}}} : {}),
             lifecycle: {
                 ...lifecycle,
                 status: nextStatus,
@@ -2426,6 +2520,7 @@
                     <p class="mt-2 text-xs text-slate-500">
                         Suggested Buy — LIVE requires the existing completed TAR-OBI conditions, a valid linked Active Zone (automatically confirmed or an explicit Manual Active Zone override), and uninterrupted validity for the selected duration. The timer advances only when a new completed assessment is received while this page remains active; any failed or stale condition resets it.
                     </p>
+                    ${strictRequired(bridge) ? '<p class="mt-2 text-xs text-slate-600">006208: four consecutive 30s slots with distinct fresh quotes, current matching manual Active Zone and 90s confirmation (combined / match). Missing observations reset the timer. A 60s refresh cannot confirm this mode.</p>' : ''}
                 </div>
 
                 <p class="mt-3 text-xs text-slate-500">
@@ -2445,7 +2540,11 @@
                 || 'Not evaluated',
 
             'entry-confirmation': linkedZoneExpired ? linkedZoneExpiredLabel : entryConfirmationLabel(entryConfirmation),
-            'continuous-validity': linkedZoneExpired ? linkedZoneExpiredLabel : continuousValidityLabel(bridge.notificationState?.continuousValidity, result),
+            'continuous-validity': linkedZoneExpired ? linkedZoneExpiredLabel
+                : strictRequired(bridge) && bridge.notificationState?.continuousValidity?.status === 'LIVE'
+                    && !strictLive(bridge,bridge.notificationState.continuousValidity)
+                    ? 'Confirmation expired — fresh 90-second confirmation required'
+                    : continuousValidityLabel(bridge.notificationState?.continuousValidity, result),
 
             'entry-mode':
                 entryModeLabel(
@@ -2744,6 +2843,7 @@
         continuityDurationSeconds,
         setContinuityDuration,
         advanceContinuousValidity,
+        strictValidity, strictFingerprint, strictZoneMatches, strictLive,
         linkedZoneGateEligible,
         sourceContextHeartbeatStale,
         sourceContextStale: sourceContextHeartbeatStale,

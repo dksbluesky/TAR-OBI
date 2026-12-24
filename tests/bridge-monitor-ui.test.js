@@ -9,7 +9,7 @@ function bridge(overrides = {}) {
     return {
         version: '1.0',
         bridgeId: 'ui-bridge',
-        ticker: '006208',
+        ticker: '00692',
         createdAt: '2026-07-27T02:00:00.000Z',
         sourceApplication: 'ETF_DCA-plan',
         marketTimeframe: '1d',
@@ -134,7 +134,7 @@ function renderNotificationCase(permission, preferenceEnabled, supported = true,
     const { monitor, container, fields } = renderNotificationCase('default', false);
     const captured = monitor.captureCompletedAssessment({
         complete: true,
-        ticker: '006208',
+        ticker: '00692',
         evaluatedAt: '2026-07-27T02:00:00.000Z',
         currentPrice: 235.5,
         assessment: {
@@ -184,7 +184,7 @@ function renderNotificationCase(permission, preferenceEnabled, supported = true,
 
     const captured = monitor.captureCompletedAssessment({
         complete: true,
-        ticker: '006208',
+        ticker: '00692',
         evaluatedAt: '2026-07-27T02:01:00.000Z',
         currentPrice: 235.5,
         assessment: {

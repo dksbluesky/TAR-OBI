@@ -187,7 +187,8 @@ assert.match(element('final-action-title').textContent, /BUY NOW/, 'existing liv
 savedLink = repoLink;
 context.renderFinalAction(assessment, bridge({ ticker: '006208', activeZone: { low: 238, high: 243 } }), 240, 0.05, true, 'live');
 assert.match(element('zone-sync-mismatch').textContent, /Bridge 238\.00–243\.00；ETF_DCA GitHub 203\.00–209\.00/);
-assert.match(element('zone-sync-mismatch').textContent, /Final Action 仍依原 Bridge 計算/);
+assert.match(element('zone-sync-mismatch').textContent, /Final Action 已暫停確認/);
+assert.match(element('final-action-title').textContent, /WAIT/);
 context.renderFinalAction(assessment, bridge({ ticker: '006208', activeZone: { low: 203, high: 209 } }), 205, 0.05, true, 'live');
 assert.equal(element('zone-sync-mismatch').textContent, '', 'matching zones clear the conflict warning');
 const candleStart = Date.parse('2026-12-01T09:00:00+08:00');

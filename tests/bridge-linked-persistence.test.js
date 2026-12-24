@@ -19,7 +19,7 @@ function bridge(overrides = {}) {
     return {
         version: '1.0',
         bridgeId: 'pending-bridge',
-        ticker: '006208',
+        ticker: '00692',
         createdAt: '2026-08-03T01:00:00.000Z',
         sourceApplication: 'ETF_DCA-plan',
         marketTimeframe: '1d',
@@ -49,7 +49,7 @@ function bridge(overrides = {}) {
 function completedSnapshot(overrides = {}) {
     return {
         complete: true,
-        ticker: '006208',
+        ticker: '00692',
         evaluatedAt: '2026-08-03T01:01:00.000Z',
         currentPrice: 220.2,
         entryMode: 'pending',

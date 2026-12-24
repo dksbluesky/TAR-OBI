@@ -19,7 +19,7 @@ function validBridge(overrides = {}) {
     return {
         version: '1.0',
         bridgeId: 'bridge-001',
-        ticker: '006208',
+        ticker: '00692',
         createdAt: '2026-07-27T02:00:00.000Z',
         sourceApplication: 'ETF_DCA-plan',
         marketTimeframe: '1d',
@@ -44,7 +44,7 @@ function validBridge(overrides = {}) {
 function validSnapshot(overrides = {}) {
     return {
         complete: true,
-        ticker: '006208',
+        ticker: '00692',
         evaluatedAt: '2026-07-27T02:10:00.000Z',
         currentPrice: 235.5,
         assessment: {
@@ -469,8 +469,8 @@ const confirmedAlertCases = [
 
 for (const testCase of confirmedAlertCases) {
     const { alertContainer, alertFields, notification } = captureConfirmedAlert(testCase.tar, testCase.vwap);
-    assert.equal(notification.title, '006208 Entry Setup Confirmed');
-    assert.equal(alertFields.get('[data-monitor-alert-title]').textContent, '006208 — ENTRY SETUP CONFIRMED');
+    assert.equal(notification.title, '00692 Entry Setup Confirmed');
+    assert.equal(alertFields.get('[data-monitor-alert-title]').textContent, '00692 — ENTRY SETUP CONFIRMED');
     assert.equal(
         alertFields.get('[data-monitor-alert-message]').textContent,
         'Setup confirmed twice; not a buy signal or order instruction.'
