@@ -117,9 +117,9 @@ function page(file, search = '', hash = '') {
     vm.runInContext(fs.readFileSync(path.join(root, 'repo-zone-link.js'), 'utf8'), context);
     const html = fs.readFileSync(path.join(root, file), 'utf8');
     const scripts = [...html.matchAll(/<script>\s*([\s\S]*?)<\/script>/g)].map(match => match[1]);
-    vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, 'window.dashboardTest = { aggregate, drawChart, renderOpening, chartReadout, chartEndLabel }; })();'), context);
+    vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, 'window.dashboardTest = { aggregate, chartDisplayBars, drawChart, renderOpening, chartReadout, chartEndLabel }; })();'), context);
     return { html, context, element, intervals, windowEvents, documentEvents,
-        get reloads() { return reloads; }, aggregate: context.dashboardTest?.aggregate,
+        get reloads() { return reloads; }, aggregate: context.dashboardTest?.aggregate, chartDisplayBars: context.dashboardTest?.chartDisplayBars,
         drawChart: context.dashboardTest?.drawChart,
         renderOpening: context.dashboardTest?.renderOpening, chartReadout: context.dashboardTest?.chartReadout, chartEndLabel: context.dashboardTest?.chartEndLabel };
 }
@@ -149,6 +149,40 @@ async function until(predicate) {
         assert.equal(groups.filter(group => group.complete && !group.sessionShort).length, complete,
             `${period}-minute trend uses only completed candles`);
     }
+    const auctionDay = '2026-12-29';
+    const sessionStart = Date.parse(auctionDay + 'T09:00:00+08:00');
+    const regular = Array.from({ length: 53 }, (_, i) => ({ start: sessionStart + i * 300000,
+        date: auctionDay, minute: 540 + i * 5, open: 204.35, high: 204.4, low: 204.2,
+        close: 204.35, volume: 100, average: 204.35 }));
+    const auction = { start: sessionStart + 270 * 60000, date: auctionDay, minute: 810,
+        open: 204.3, high: 204.3, low: 204.3, close: 204.3, volume: 7, average: null };
+    const at = minute => sessionStart + minute * 60000;
+    const displayed = (period, timestamp, source = regular, auctionBar = auction) => {
+        const all = dashboard.aggregate(source.filter(b => b.start + 300000 <= timestamp), period, auctionDay, timestamp);
+        return dashboard.chartDisplayBars(all, source.filter(b => b.start + 300000 <= timestamp), auctionBar, period, auctionDay, timestamp);
+    };
+    assert.equal(displayed(5, at(269)).some(b => b.auction), false, 'auction is not visible before 13:30');
+    for (const [period, finalMinute, volume] of [[15, 795, 207], [60, 780, 507]]) {
+        const final = displayed(period, at(270)).find(b => b.minute === finalMinute);
+        assert.equal(final.close, 204.3, `${period} final partial interval includes native auction close`);
+        assert.equal(final.volume, volume);
+        assert.equal(final.auctionIncluded, true);
+        const missing = displayed(period, at(270), regular, null).find(b => b.minute === finalMinute);
+        assert.equal(missing.complete, false, 'missing auction never verifies the final close');
+        assert.match(dashboard.chartReadout(missing, period), /最終收盤未驗證/);
+        assert.equal(displayed(period, at(270), regular.slice(0,-1)).find(b => b.minute === finalMinute).complete, false,
+            'missing regular constituent never fabricates a final candle');
+        assert.match(dashboard.chartReadout(displayed(period, at(270), regular.slice(0,-1)).find(b => b.minute === finalMinute), period), /尾盤 5 分 K 不完整/);
+    }
+    assert.equal(displayed(5, at(270)).at(-1).auction, true, 'native auction is visible at 13:30');
+    assert.equal(displayed(5, at(275), [], null).length, 0, 'holiday or missing session has no fabricated bars');
+    const fiveDisplay = displayed(5, at(275), [...regular, auction]);
+    assert.equal(fiveDisplay.at(-2).minute, 800, '13:20 is last ordinary 5M candle');
+    assert.equal(fiveDisplay.at(-1).auction, true);
+    assert.match(dashboard.chartReadout(fiveDisplay.at(-1), 5), /13:30 · 收盤集合競價（獨立成交，非 5 分 K）/);
+    assert.match(dashboard.chartReadout(fiveDisplay.at(-1), 5), /量 7 張/);
+    assert.equal(displayed(5, at(275), regular, { ...auction, date: '2026-12-28' }).some(b => b.auction), false,
+        'prior-session auction cannot be shown as today');
     const colorBars = bars.slice(0, 3).map((item, index) => ({ ...item, complete: true,
         open: index === 1 ? 101 : 100, close: index === 0 ? 101 : index === 1 ? 100 : 100 }));
     dashboard.drawChart(colorBars, new Map(), [], null, 100, null, null, 5, null);

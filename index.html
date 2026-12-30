@@ -331,11 +331,41 @@
       return { start, date: first.date, minute: 540 + bucket * period, open: first.open, high: Math.max(...group.map(b => b.high)), low: Math.min(...group.map(b => b.low)), close: last.close, volume: group.reduce((sum, b) => sum + b.volume, 0), average: last.average, complete: first.date !== today || asOf >= end, sessionShort: endMinute - (540 + bucket * period) < period };
     }).sort((a, b) => a.start - b.start);
   }
+  function chartDisplayBars(all, today, auction, period, marketDate, asOf) {
+    if (period === 0) return all;
+    const display = all.filter(bar => bar.date === marketDate && bar.minute !== 810).map(bar => ({ ...bar }));
+    const verifiedAuction = auction?.date === marketDate && auction.minute === 810 && auction.start <= asOf ? auction : null;
+    if (period === 5) {
+      if (verifiedAuction) display.push({ ...verifiedAuction, complete: true, auction: true, sessionShort: true });
+      return display;
+    }
+    const finalMinute = period === 15 ? 795 : period === 60 ? 780 : null;
+    const final = display.find(bar => bar.minute === finalMinute);
+    if (!final) return display;
+    const regular = today.filter(bar => bar.date === marketDate && bar.minute >= finalMinute && bar.minute <= 800).sort((a,b) => a.start - b.start);
+    const expected = period === 15 ? 2 : 5;
+    const contiguous = regular.length === expected && regular.every((bar, i) => bar.minute === finalMinute + i * 5);
+    if (verifiedAuction && contiguous) {
+      final.high = Math.max(final.high, verifiedAuction.high);
+      final.low = Math.min(final.low, verifiedAuction.low);
+      final.close = verifiedAuction.close;
+      final.volume += verifiedAuction.volume;
+      final.average = Number.isFinite(verifiedAuction.average) ? verifiedAuction.average : null;
+      final.complete = true;
+      final.auctionIncluded = true;
+    } else {
+      final.complete = false;
+      final.auctionPending = asOf >= Date.parse(marketDate + 'T13:30:00+08:00');
+      final.unverifiedReason = !verifiedAuction ? '13:30 集合競價 K 未取得' : '尾盤 5 分 K 不完整';
+    }
+    return display;
+  }
   function chartEndLabel(bar, period) { return timeLabel(TarObiMtf.endMs(bar, period)); }
   function chartReadout(bar, period) {
     if (period === 0) return bar.date + ' · 1D 已完成 K｜開 ' + format(bar.open) + '　高 ' + format(bar.high) + '　低 ' + format(bar.low) + '　收 ' + format(bar.close) + '｜量 ' + Math.round(bar.volume).toLocaleString('zh-TW') + ' 股';
+    if (bar.auction) return '13:30 · 收盤集合競價（獨立成交，非 5 分 K）｜開 ' + format(bar.open) + '　高 ' + format(bar.high) + '　低 ' + format(bar.low) + '　收 ' + format(bar.close) + '｜量 ' + Math.round(bar.volume).toLocaleString('zh-TW') + ' 張';
     const interval = timeLabel(bar.start) + '–' + chartEndLabel(bar, period);
-    return (bar.complete ? chartEndLabel(bar, period) + ' · ' + period + ' 分 已收完 K' : interval + ' · ' + period + ' 分 未完成 K')
+    return (bar.auctionPending ? interval + ' · 最終收盤未驗證（' + bar.unverifiedReason + '）' : bar.complete ? chartEndLabel(bar, period) + ' · ' + period + ' 分 已收完 K' + (bar.auctionIncluded ? '（含收盤集合競價）' : '') : interval + ' · ' + period + ' 分 未完成 K')
       + '（' + interval + '）｜開 ' + format(bar.open) + '　高 ' + format(bar.high) + '　低 ' + format(bar.low)
       + (bar.complete ? '　收 ' + format(bar.close) : '　暫價 ' + format(bar.close))
       + '｜量 ' + Math.round(bar.volume).toLocaleString('zh-TW') + ' 張';
@@ -408,7 +438,7 @@
     if (!$('mtf-info-panel').hidden && mtfInfoKey) { if (mtfInfoKey !== 'overview' && !refs.some(r => r.key === mtfInfoKey)) closeMtfInfo(); else openMtfInfo(mtfInfoKey); }
     $('mtf-status').innerHTML = ['1D','1H','15M','5M'].map(k => { const v = !available ? {state:'STALE',reason:'非即時資料；僅供歷史回顧'} : k === '1D' ? {state:prior?'PASS':daily.length?'OBSERVED':'DATA',reason:prior?'前一交易日 '+prior.date+' 高 '+format(prior.high)+' / 低 '+format(prior.low):daily.length?'最新完成日 K '+daily.at(-1).date+' 收 '+format(daily.at(-1).close)+'；前日參考資料不足':'日 K 資料不足'} : assessment.statuses[k]; return '<span data-state="'+v.state+'"><b>'+k+' '+v.state+'</b>'+v.reason+'</span>'; }).join('');
     const all = selected === 0 ? daily : aggregate([...history, ...today], selected, quote.date, asOf);
-    const chartBars = selected === 0 ? all : all.filter(b => b.date === quote.date);
+    const chartBars = selected === 0 ? all : chartDisplayBars(all, today, snapshot.auction, selected, quote.date, asOf);
     const calculation = all.filter(b => b.complete && !b.sessionShort);
     const { ema, signals: allSignals } = MarketData.calculateHlSignals(calculation);
     const emaValues = new Map(calculation.map((b, i) => [b.start, ema[i]]));
@@ -416,7 +446,10 @@
     const openPrice = Number(quote.openPrice);
     const current = Number(quote.lastPrice ?? quote.closePrice);
     const currentPrice = session === 'live' && Number.isFinite(current) && current > 0 ? current : null;
-    drawChart(chartBars, emaValues, signals, selected === 0 ? null : vwap, Number.isFinite(openPrice) && openPrice > 0 ? openPrice : null,
+    const displayEma = new Map(emaValues);
+    chartBars.filter(b => b.auctionIncluded || b.auctionPending).forEach(b => displayEma.delete(b.start));
+    const displaySignals = signals.filter(signal => !chartBars.some(b => b.start === signal.start && (b.auctionIncluded || b.auctionPending)));
+    drawChart(chartBars, displayEma, displaySignals, selected === 0 ? null : vwap, Number.isFinite(openPrice) && openPrice > 0 ? openPrice : null,
       orHigh ?? openingHigh, orLow ?? openingLow, selected, currentPrice, Number.isFinite(orHigh), refs);
     if (selected === 0) {
       $('trend').textContent = chartBars.length ? '1D · 完成日 K ' + chartBars.length + ' 根' : '1D · 等待歷史資料';
@@ -430,7 +463,20 @@
     const lastIndex = last ? calculation.indexOf(last) : -1;
     const bias = last && Number.isFinite(ema[lastIndex]) ? last.close > ema[lastIndex] ? 'EMA20 上方' : last.close < ema[lastIndex] ? 'EMA20 下方' : '接近 EMA20' : 'EMA20 資料不足';
     $('trend').textContent = last ? selected + ' 分 · ' + bias : selected + ' 分 · 尚無完成 K';
-    $('trend-evidence').textContent = last ? '最新完成K ' + chartEndLabel(last, selected) + ' 收 ' + format(last.close) + '；' + bias + '。' + (signals.length ? '今日曾標記 ' + signals.at(-1).label + '（' + chartEndLabel(calculation.find(b => b.start === signals.at(-1).start), selected) + '），是當時事件，非目前進場訊號。' : '今日尚無 H/L 標記。') : '此週期目前只有形成中的 K；等待完成後才判讀。';
+    const afterClose = asOf >= Date.parse(quote.date + 'T13:30:00+08:00');
+    const auctionDisplay = chartBars.find(b => b.auction || b.auctionIncluded);
+    const finalDisplay = chartBars.find(b => b.minute === (selected === 15 ? 795 : selected === 60 ? 780 : 810));
+    const closingPrice = auctionDisplay
+      ? '圖上 13:30 收 ' + format(auctionDisplay.close) + '（含集合競價）'
+      : '圖上 13:30 收盤未驗證' + (finalDisplay?.unverifiedReason ? '（' + finalDisplay.unverifiedReason + '）' : '（集合競價 K 未取得）');
+    const regularLast = today.filter(b => b.minute < 810).at(-1);
+    const strategyPrice = selected === 60
+      ? '策略/EMA20 參考：前一完整 1H ' + (last ? chartEndLabel(last, 60) + ' 收 ' + format(last.close) : '資料不足') + '（未含競價）'
+      : '策略/EMA20 參考：' + (regularLast ? chartEndLabel(regularLast, 5) + ' 最後一般 5 分 K 收 ' + format(regularLast.close) : '一般 5 分 K 資料不足') + '（未含競價）';
+    const normalEvidence = last ? '最新完成K ' + chartEndLabel(last, selected) + ' 收 ' + format(last.close) + '；' + bias + '。' : '此週期目前只有形成中的 K；等待完成後才判讀。';
+    $('trend-evidence').textContent = afterClose && [5,15,60].includes(selected)
+      ? closingPrice + '；' + strategyPrice + '；' + bias + '。'
+      : normalEvidence + (last ? signals.length ? '今日曾標記 ' + signals.at(-1).label + '（' + chartEndLabel(calculation.find(b => b.start === signals.at(-1).start), selected) + '），是當時事件，非目前進場訊號。' : '今日尚無 H/L 標記。' : '');
     const recentEnough = selected === 0 ? false : last && asOf - (last.start + selected * 60000) <= selected * 60000 + 2 * refreshMs + 15000;
     const pattern = session !== 'live' ? { title: selected + ' 分 · 非即時資料', evidence: '目前不能判讀即時價格行為。', pending: '等待新鮮報價與已完成 K。' }
       : !last ? { title: selected + ' 分 · 等待首根完成 K', evidence: '此週期目前尚無已完成 K；報價截至 ' + timeLabel(asOf) + '。', pending: '等待本週期 K 完成後再判讀。' }
@@ -442,7 +488,7 @@
     const nextStep = last && recentEnough && missingNext.length
       ? '下一步條件：無法判定（缺少：' + missingNext.join('、') + '）。' : pattern.pending;
     $('pattern-title').textContent = pattern.title; $('pattern-evidence').textContent = pattern.evidence; $('pattern-pending').textContent = nextStep;
-    $('chart-note').textContent = (selected === 0 ? '近三個月完成日 K；' : '今日 ') + selected + ' 分 K ' + chartBars.length + ' 根（' + (chartBars.some(b => !b.complete) ? '含形成中 K' : '均已完成') + '）' + (selected === 5 ? '' : '；由 5 分 K 合成') + '；EMA20 與 H/L 使用 ' + (history.length ? '前日已完成 K 預熱' : '今日可用 K，歷史資料未取得') + '。' + (chartBars.some(b => b.sessionShort) ? '尾盤不足 ' + selected + ' 分的 K 會顯示，但不參與趨勢及 EMA20/H/L 判讀。' : '') + '紅漲、綠跌、灰平；藍線 EMA20、紫線逐根均價、橘線目前 VWAP、深灰開盤、淺灰' + (Number.isFinite(orHigh) ? ' ' + orLabel() : '暫定區間') + '高低' + (Number.isFinite(currentPrice) ? '、天藍虛線現價' : '') + '。';
+    $('chart-note').textContent = (selected === 0 ? '近三個月完成日 K；' : '今日 ') + selected + ' 分 K ' + chartBars.filter(b => !b.auction).length + ' 根（' + (chartBars.some(b => !b.complete) ? '含形成中 K' : '均已完成') + '）' + (chartBars.some(b => b.auction) ? '，另有 13:30 獨立集合競價' : '') + (selected === 5 ? '' : '；由 5 分 K 合成') + '；EMA20 與 H/L 使用 ' + (history.length ? '前日已完成 K 預熱' : '今日可用 K，歷史資料未取得') + '。' + (chartBars.some(b => b.sessionShort) ? '尾盤不足 ' + selected + ' 分的 K 會顯示，但不參與趨勢及 EMA20/H/L 判讀。' : '') + '紅漲、綠跌、灰平；藍線 EMA20、紫線逐根均價、橘線目前 VWAP、深灰開盤、淺灰' + (Number.isFinite(orHigh) ? ' ' + orLabel() : '暫定區間') + '高低' + (Number.isFinite(currentPrice) ? '、天藍虛線現價' : '') + '。' + (chartBars.some(b => b.auction || b.auctionIncluded) ? '13:30 集合競價僅更新圖上價格與量；既有策略計算未改。' : chartBars.some(b => b.auctionPending) ? '尾盤必要 K 未完整驗證，最終收盤不顯示為完成 K。' : '');
     document.querySelectorAll('[data-tf]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.tf) === selected)));
   }
   function render(quote, candlePayload, historicalPayload) {
@@ -466,7 +512,8 @@
     const quality = MarketData.calculateVolumeQuality(candlePayload, quoteTime, session);
     const assessment = MarketData.calculateEntryAssessment({ current: price, bid: Number(quote.bids?.[0]?.price), ask: Number(quote.asks?.[0]?.price), vwap, tick: MarketData.inferTickSize(quote), timestamp: quoteTime, session, tar: MarketData.getTarContext(metrics?.detTarKey), obi: MarketData.getObiContext(metrics?.obiKey), openingContext: { previousClose: quote.previousClose, openPrice: quote.openPrice, openTime: quote.openTime, marketDate: quote.date, candles: candlePayload }, entryBasis: 'combined', invalidationBasis: 'match', volumeQuality: quality.quality });
     const action = MarketData.analyzePriceAction({ candles: candlePayload, quote, vwap, now, openingBars: orBars });
-    snapshot = { quote, today, history, asOf, vwap, orHigh, orLow, session };
+    const auction = barsFrom(candlePayload).find(bar => bar.date === quote.date && bar.minute === 810 && bar.start <= asOf) || null;
+    snapshot = { quote, today, history, auction, asOf, vwap, orHigh, orLow, session };
     lastRenderArgs = [quote, candlePayload, historicalPayload];
     $('opening-replay').value = 'current';
     const openingView = renderOpening(quote, today, session, history);
