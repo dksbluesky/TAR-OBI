@@ -73,7 +73,7 @@ function page(file, search = '', hash = '') {
         });
         return elements.get(id);
     }
-    const timeframeButtons = [5, 15, 30, 60, 120].map(period => {
+    const timeframeButtons = [0, 60, 15, 5].map(period => {
         const button = element(`tf-${period}`);
         button.dataset.tf = String(period);
         return button;
@@ -113,14 +113,15 @@ function page(file, search = '', hash = '') {
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(path.join(root, 'shared-market.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(path.join(root, 'candle-inspector.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(path.join(root, 'mtf-reference.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(path.join(root, 'repo-zone-link.js'), 'utf8'), context);
     const html = fs.readFileSync(path.join(root, file), 'utf8');
     const scripts = [...html.matchAll(/<script>\s*([\s\S]*?)<\/script>/g)].map(match => match[1]);
-    vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, 'window.dashboardTest = { aggregate, drawChart, renderOpening }; })();'), context);
+    vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, 'window.dashboardTest = { aggregate, drawChart, renderOpening, chartReadout, chartEndLabel }; })();'), context);
     return { html, context, element, intervals, windowEvents, documentEvents,
         get reloads() { return reloads; }, aggregate: context.dashboardTest?.aggregate,
         drawChart: context.dashboardTest?.drawChart,
-        renderOpening: context.dashboardTest?.renderOpening };
+        renderOpening: context.dashboardTest?.renderOpening, chartReadout: context.dashboardTest?.chartReadout, chartEndLabel: context.dashboardTest?.chartEndLabel };
 }
 function emit(target, type) {
     assert.ok(target.listeners[type], `missing ${type} listener`);
@@ -270,22 +271,35 @@ async function until(predicate) {
     dashboard.element('settings-api-key').value = 'fixture-key';
     emit(dashboard.element('settings-form'), 'submit');
     await until(() => dashboard.element('price').textContent === '101.00');
+    emit(dashboard.element('tf-5'), 'click');
     assert.match(dashboard.element('chart').innerHTML, /現價 101\.00/, 'live chart labels the current price');
+    const completedAt = (hour, minute) => ({start:Date.parse(`2026-11-18T${hour}:${minute}:00+08:00`),minute:Number(hour)*60+Number(minute),date:'2026-11-18',open:100,high:102,low:99,close:101,volume:1,complete:true});
+    assert.match(dashboard.chartReadout(completedAt('09','00'),60), /^10:00 · 60 分 已收完 K/);
+    assert.match(dashboard.chartReadout(completedAt('10','00'),15), /^10:15 · 15 分 已收完 K/);
+    assert.match(dashboard.chartReadout(completedAt('10','15'),5), /^10:20 · 5 分 已收完 K/);
+    assert.match(dashboard.chartReadout(completedAt('13','00'),60), /^13:30 · 60 分 已收完 K/);
+    assert.match(dashboard.chartReadout(completedAt('13','30'),5), /^13:30 · 5 分 已收完 K/);
+    const forming = {...completedAt('10','15'),complete:false};
+    assert.match(dashboard.chartReadout(forming,5), /10:15–10:20 · 5 分 未完成 K/);
+    assert.doesNotMatch(dashboard.chartReadout(forming,5), /　收 /);
     assert.equal(saved.get('fugle_api_key'), 'fixture-key');
     assert.equal(saved.get('fugle_symbol'), '006208');
     assert.ok(requests.some(request => request.url.includes('/intraday/quote/006208') && request.key === 'fixture-key'));
     await until(() => dashboard.element('status').textContent.includes('歷史 K 不可用'));
     const historicalRequests = () => requests.filter(request => request.url.includes('/historical/candles/')).length;
-    assert.equal(historicalRequests(), 1);
+    assert.equal(historicalRequests(), 2);
     dashboard.intervals[0]();
     await until(() => requests.filter(request => request.url.includes('/intraday/quote/006208')).length === 2);
-    assert.equal(historicalRequests(), 1, 'live refresh uses the historical retry window');
+    assert.equal(historicalRequests(), 2, 'live refresh uses the historical retry window');
     await until(() => dashboard.element('refresh').disabled === false);
     assert.equal(dashboard.element('entry-stale').hidden, true);
+    dashboard.element('mtf-status').innerHTML = '<span>1H PASS</span>';
     rejectIntraday = true;
     await emit(dashboard.element('source-form'), 'submit');
     rejectIntraday = false;
     assert.equal(dashboard.element('market-session').textContent, 'STALE');
+    assert.doesNotMatch(dashboard.element('mtf-status').innerHTML, /PASS/);
+    assert.match(dashboard.element('mtf-levels').textContent, /過期/);
     for (const id of ['tar-obi-stale', 'entry-stale', 'structure-stale'])
         assert.equal(dashboard.element(id).hidden, false, `${id} marks retained data as stale`);
     assert.match(dashboard.element('source-time').textContent, /上次資料/);
@@ -367,13 +381,14 @@ async function until(predicate) {
     assert.equal(returnedPage.element('structure-state').textContent, 'OR30 區間內',
         'a completed breakout cannot override a current quote back inside OR30');
     assert.match(returnedPage.element('structure-message').textContent, /先前完成 K 上破.*現價已回到區間內/);
+    emit(returnedPage.element('tf-5'), 'click');
     assert.match(returnedPage.element('pattern-title').textContent, /^5 分 · 本根完成 K 收過 OR30 上緣$/);
     assert.equal(returnedPage.element('pattern-pending').textContent, '下一步條件：無法判定（缺少：EMA20）。');
     emit(returnedPage.element('tf-15'), 'click');
     assert.match(returnedPage.element('pattern-title').textContent, /^15 分 · 收盤與高低點較前根抬高$/,
         'Price Action follows the selected completed 15-minute candles');
-    emit(returnedPage.element('tf-30'), 'click');
-    assert.match(returnedPage.element('pattern-title').textContent, /^30 分 · 價格行為資料不足$/,
-        'one completed 30-minute bar cannot support a pattern');
+    emit(returnedPage.element('tf-60'), 'click');
+    assert.match(returnedPage.element('pattern-title').textContent, /^60 分 · .*$/,
+        'the completed hourly selection is available');
     console.log('dashboard settings, ticker navigation, and calculator shared-key tests passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

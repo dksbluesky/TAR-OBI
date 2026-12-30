@@ -7,6 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="./shared-market.js?v=or60-freshness-20261224"></script>
     <script src="./candle-inspector.js?v=20261201"></script>
+    <script src="./mtf-reference.js"></script>
     <meta name="theme-color" content="#4338ca">
     <style>body{font-family:Inter,sans-serif}</style>
 </head>
@@ -238,7 +239,7 @@
                 average: Number.isFinite(average) && average > 0 ? average : null };
         }).filter(Boolean).sort((a, b) => a.start - b.start);
     }
-    function historicalHlBars(payload, marketDate) {
+    function historicalHlBars(payload, marketDate, includeAuction = false) {
         const seen = new Set();
         return (Array.isArray(payload?.data) ? payload.data : []).map(bar => {
             const start = Date.parse(bar.date || '');
@@ -247,7 +248,7 @@
             const parts = taipeiParts(new Date(start));
             const date = `${parts.year}-${parts.month}-${parts.day}`;
             const minute = Number(parts.hour) * 60 + Number(parts.minute);
-            if (date >= marketDate || minute < 540 || minute >= 810) return null;
+            if (date >= marketDate || minute < 540 || minute >= (includeAuction ? 815 : 810)) return null;
             seen.add(start);
             const volume = bar.volume == null ? NaN : Number(bar.volume);
             return { start, date, minute, open, high, low, close, volume };
@@ -520,7 +521,7 @@
             : result.status === 'waiting' ? '同時段累計量參考：等待首根完成 K。'
                 : '同時段累計量參考：前五交易日完整開盤 K 或當日量能不足，無法比較；不改變四規則判讀。';
     }
-    function renderStructureChart(bars, openPrice, openingRead, rangeHigh, rangeLow, current, live, symbol, marketDate) {
+    function renderStructureChart(bars, openPrice, openingRead, rangeHigh, rangeLow, current, live, symbol, marketDate, previousClose) {
         const svg = $('structure-chart');
         if (!bars.length) {
             svg.innerHTML = '<text x="24" y="140" fill="#64748b" font-size="15">等待今日已完成 5 分 K</text>';
@@ -532,6 +533,10 @@
         const historyKey = `${symbol}:${marketDate}`;
         const historical = hlHistory.key === historyKey ? hlHistory.bars : [];
         const calculation = [...historical, ...bars];
+        const daily = window.TarObiMtf.cachedDaily(symbol, marketDate);
+        const sessionBars = hlHistory.key === historyKey ? hlHistory.sessionBars : [];
+        const previousDay = live ? window.TarObiMtf.previousDay(daily, marketDate, sessionBars, previousClose) : null;
+        if (live && daily.length && sessionBars?.length && !previousDay) window.TarObiMtf.invalidateDaily(symbol, marketDate);
         const { ema, signals } = window.MarketData.calculateHlSignals(calculation);
         const emaByStart = new Map(calculation.map((bar, index) => [bar.start, ema[index]]));
         const todayStarts = new Set(bars.map(bar => bar.start));
@@ -539,9 +544,9 @@
         const todayEma = bars.map(bar => emaByStart.get(bar.start)).filter(Number.isFinite);
         const left = 52, right = 680, top = 16, bottom = 205, volumeBottom = 265;
         const high = Math.max(...bars.map(bar => bar.high), openPrice || -Infinity,
-            rangeHigh ?? openingRead.high ?? -Infinity, current || -Infinity, ...todayEma);
+            rangeHigh ?? openingRead.high ?? -Infinity, current || -Infinity, previousDay?.high ?? -Infinity, ...todayEma);
         const low = Math.min(...bars.map(bar => bar.low), openPrice || Infinity,
-            rangeLow ?? openingRead.low ?? Infinity, current || Infinity, ...todayEma);
+            rangeLow ?? openingRead.low ?? Infinity, current || Infinity, previousDay?.low ?? Infinity, ...todayEma);
         const padding = Math.max((high - low) * 0.12, high * 0.001);
         const y = value => top + (high + padding - value) / (high - low + 2 * padding) * (bottom - top);
         const width = (right - left) / Math.max(bars.length, 8);
@@ -561,6 +566,7 @@
         if (Number.isFinite(lowLevel) && lowLevel !== openPrice && lowLevel !== highLevel)
             markup += level(lowLevel, rangeLow === null ? '暫低' : `${orLabel()}低`, '#a16207', '4 3');
         if (live) markup += level(current, '現價', '#1d4ed8', '2 3');
+        if (previousDay) { markup += level(previousDay.high, '前日高', '#b45309', ''); markup += level(previousDay.low, '前日低', '#047857', ''); }
         const averagePoints = [];
         bars.forEach((bar, index) => {
             const color = bar.close > bar.open ? '#dc2626' : bar.close < bar.open ? '#059669' : '#94a3b8';
@@ -814,7 +820,7 @@
             bars, ema: indicators.ema.at(-1), signals: indicators.signals, period: 5, rangeHigh, rangeLow, currentPrice: current, openingBars: orBars
         }) : null;
         renderPriceAction(openingRead, reference, Boolean(openingLive));
-        latestChartArgs = [bars, openPrice, openingRead, rangeHigh, rangeLow, current, quoteSession === 'live', symbol, quote.date];
+        latestChartArgs = [bars, openPrice, openingRead, rangeHigh, rangeLow, current, quoteSession === 'live', symbol, quote.date, quote.previousClose];
         latestOpeningVolumeArgs = [openingPrefix, quote.date, symbol];
         renderOpeningVolumeContext(...latestOpeningVolumeArgs);
         renderStructureChart(...latestChartArgs);
@@ -912,8 +918,10 @@
             const url = `${API_BASE}/stock/historical/candles/${encodeURIComponent(symbol)}?timeframe=5&from=${from}&to=${to}&sort=asc`;
             const response = await fetch(url, { headers: { 'X-API-KEY': apiKey }, cache: 'no-store', signal: controller.signal });
             if (!response.ok) throw new Error(`歷史K HTTP ${response.status}`);
-            const bars = historicalHlBars(await response.json(), marketDate);
-            if (hlHistory.key === key) hlHistory = { key, bars, status: bars.length ? 'ready' : 'empty', attemptedAt: Date.now() };
+            const payload = await response.json();
+            const bars = historicalHlBars(payload, marketDate);
+            const sessionBars = historicalHlBars(payload, marketDate, true);
+            if (hlHistory.key === key) hlHistory = { key, bars, sessionBars, status: bars.length ? 'ready' : 'empty', attemptedAt: Date.now() };
         } catch (_error) {
             if (hlHistory.key === key) hlHistory = { key, bars: [], status: 'unavailable', attemptedAt: Date.now() };
         } finally {
@@ -948,6 +956,9 @@
             refreshFailed = false;
             render(quote, candles, new Date(), symbol, Date.now());
             void loadHlHistory(apiKey, symbol, quote.date);
+            void window.TarObiMtf.loadDaily(apiKey, symbol, quote.date, API_BASE + '/stock').then(() => {
+                if (latestChartArgs?.[7] === symbol && latestChartArgs?.[8] === quote.date) renderStructureChart(...latestChartArgs);
+            });
             $('setup-required').classList.add('hidden');
         } catch (error) {
             refreshFailed = true;
