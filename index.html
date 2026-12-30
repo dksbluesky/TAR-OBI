@@ -365,7 +365,13 @@
     const averagePoints = bars.map((b, i) => Number.isFinite(b.average) ? x(i) + ',' + y(b.average) : null).filter(Boolean);
     if (averagePoints.length > 1) html += '<polyline fill="none" stroke="#7c3aed" stroke-width="1.8" points="' + averagePoints.join(' ') + '"/>';
     signals.forEach(signal => { const i = bars.findIndex(b => b.start === signal.start); if (i >= 0) html += '<text x="' + Math.max(left, x(i) - 11) + '" y="' + Math.max(13, y(bars[i].high) - 8) + '" font-size="11" font-weight="700" fill="' + (signal.label[0] === 'H' ? '#0b70be' : '#b35a19') + '">' + signal.label + '</text>'; });
-    html += '<text x="' + left + '" y="314" font-size="11" fill="#64748b">' + (period === 0 ? bars[0].date : '09:00') + '</text><text x="' + (right - 48) + '" y="314" font-size="11" fill="#64748b">' + (period === 0 ? bars.at(-1).date.slice(5) : chartEndLabel(bars.at(-1), period)) + '</text>';
+    if (period === 0) {
+      html += '<text x="' + left + '" y="314" font-size="11" fill="#64748b">' + bars[0].date + '</text><text x="' + (right - 48) + '" y="314" font-size="11" fill="#64748b">' + bars.at(-1).date.slice(5) + '</text>';
+    } else {
+      const completed = bars.map((bar, index) => bar.complete ? index : -1).filter(index => index >= 0);
+      const indices = completed.length ? [...new Set([completed[0], completed.at(-1)])] : [bars.length - 1];
+      for (const index of indices) html += '<text data-axis-index="' + index + '" x="' + x(index) + '" y="314" text-anchor="middle" font-size="11" fill="#64748b">' + (bars[index].complete ? chartEndLabel(bars[index], period) : '未完成') + '</text>';
+    }
     html += window.TarObiCandleInspector.targets(bars.length, left, step, top, 296);
     svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h); svg.innerHTML = html;
     window.TarObiCandleInspector.bind(svg, $('chart-candle-readout'), bars, {
